@@ -58,11 +58,50 @@ immédiatement). En secours, le protocole `roblox-player:` (compatible Bloxstrap
 retrouvé par différence de la liste des process. La version Microsoft Store de Roblox n'est pas
 prise en charge (elle n'honore pas `roblox-player:`).
 
-### Multi-instance : limites fixées
+### Multi-instance
 
-RoMulti crée des objets nommés **dans son propre process** avant que Roblox ne démarre, et c'est
-tout. Il ne ferme jamais de handle dans un autre process (`DuplicateHandle` /
-`DUPLICATE_CLOSE_SOURCE`), n'écrit pas dans la mémoire de Roblox et ne modifie pas le registre.
+Au démarrage, un client Roblox (logique du code 2016 rendu public, cohérente avec les objets
+observés en 2026) :
+
+1. crée ou ouvre l'**event** `ROBLOX_singletonEvent` ; si cet appel échoue, il saute toute la
+   logique d'instance unique ;
+2. crée le **mutex** `ROBLOX_singletonMutex` et signale l'event (ce qui ferme le client précédent)
+   jusqu'à obtenir le mutex ;
+3. attend ensuite l'event, et se ferme quand un client plus récent le signale.
+
+RoMulti crée, dans son propre process et avant tout client :
+
+- un **mutex** nommé `ROBLOX_singletonEvent`. Le `CreateEvent` de Roblox échoue alors
+  (`ERROR_INVALID_HANDLE` : un objet d'un autre type porte déjà ce nom), donc l'étape 1 saute.
+  Créer un *event* de ce nom serait inutile : Roblox l'ouvrirait normalement ;
+- le mutex `ROBLOX_singletonMutex`, détenu, en seconde ligne de défense : aucun client ne peut
+  l'obtenir, donc aucun n'atteint l'étape 3.
+
+Les noms et les types d'objet sont configurables (`settings.json`, clé `singletonObjects`).
+La propriété d'un mutex appartient à un thread : un thread dédié crée, détient et ferme tous les
+handles pendant toute la vie de l'app (`win/singleton.rs`).
+
+Un thread de surveillance vérifie l'état toutes les 2 s. Tant qu'un `RobloxPlayerBeta.exe` tourne,
+RoMulti ne tente rien (sauf clic sur « Réessayer »). Dès que Roblox est fermé, il prend les objets.
+Il signale aussi en lecture seule :
+
+- un client Roblox déjà ouvert, et en particulier celui lancé en arrière-plan avec
+  `--launch-to-tray`. La ligne de commande est lue avec `PROCESS_QUERY_LIMITED_INFORMATION`, le
+  droit minimal qu'utilise aussi le Gestionnaire des tâches ;
+- l'entrée de démarrage automatique de Roblox (clés `Run` de HKCU/HKLM, état
+  activé/désactivé lu dans `StartupApproved`), avec la marche à suivre pour la désactiver.
+
+**Validation manuelle.**
+
+| Date | Client Roblox | Témoin sans RoMulti | Avec RoMulti |
+|---|---|---|---|
+| 2026-10-24 | 0.744.0.7441080 (`version-9ac8595712b447a7`) | Un seul client à la fois : le second lancement ne laisse pas deux clients ouverts | Deux clients en jeu sur deux comptes différents, stables après 2 min |
+
+Prérequis du test : démarrage automatique de Roblox désactivé et process `--launch-to-tray`
+quitté. À refaire à chaque changement de comportement signalé par Roblox.
+
+**Limites fixées.** RoMulti ne ferme jamais de handle dans un autre process (`DuplicateHandle` /
+`DUPLICATE_CLOSE_SOURCE`), ne lit ni n'écrit la mémoire de Roblox et ne modifie pas le registre.
 Si cette méthode cesse de fonctionner, on le documente et on s'arrête là.
 
 ## Commandes Tauri

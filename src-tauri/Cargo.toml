@@ -20,6 +20,17 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Wdk_System_Threading",                # NtQueryInformationProcess (ligne de commande d'un process)
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",   # liste des process
+    "Win32_System_Registry",               # lecture seule de la clé Run
+    "Win32_System_Threading",              # mutex, event, OpenProcess
+]
+
 [profile.release]
 codegen-units = 1
 lto = true

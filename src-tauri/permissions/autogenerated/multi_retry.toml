@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-multi-retry"
+description = "Enables the multi_retry command without any pre-configured scope."
+commands.allow = ["multi_retry"]
+
+[[permission]]
+identifier = "deny-multi-retry"
+description = "Denies the multi_retry command without any pre-configured scope."
+commands.deny = ["multi_retry"]
