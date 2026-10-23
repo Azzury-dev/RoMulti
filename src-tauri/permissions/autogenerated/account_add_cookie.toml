@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-add-cookie"
+description = "Enables the account_add_cookie command without any pre-configured scope."
+commands.allow = ["account_add_cookie"]
+
+[[permission]]
+identifier = "deny-account-add-cookie"
+description = "Denies the account_add_cookie command without any pre-configured scope."
+commands.deny = ["account_add_cookie"]

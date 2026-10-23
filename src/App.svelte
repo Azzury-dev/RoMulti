@@ -3,6 +3,7 @@
   import { multiRetry, multiStatus } from "./lib/api";
   import { onMultiStatus } from "./lib/events";
   import type { MultiStatus } from "./lib/types";
+  import AccountsPanel from "./components/AccountsPanel.svelte";
   import MultiStatusPanel from "./components/MultiStatusPanel.svelte";
   import TopBar from "./components/TopBar.svelte";
 
@@ -44,6 +45,7 @@
     {:else if !error}
       <p class="muted">Chargement…</p>
     {/if}
+    <AccountsPanel />
   </main>
 </div>
 

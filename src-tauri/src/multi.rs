@@ -196,7 +196,9 @@ pub fn build_notices(
                 title: "Roblox tourne en arrière-plan".into(),
                 detail: format!(
                     "Roblox a été lancé en arrière-plan avec --launch-to-tray (PID {tray}). \
-                     Ce process détient déjà les verrous de Roblox, RoMulti ne peut pas les prendre."
+                     Ce process détient déjà les verrous de Roblox, RoMulti ne peut pas les prendre. \
+                     Roblox se relance ainsi au démarrage de Windows, mais aussi à la fermeture \
+                     d'une partie : gardez RoMulti ouvert pendant vos sessions de test."
                 ),
                 steps: vec![
                     "Dans la zone de notification (en bas à droite, cliquez sur la flèche ^ si \

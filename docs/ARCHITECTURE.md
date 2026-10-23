@@ -42,6 +42,7 @@ Cible : Windows 10/11 x64 uniquement. Stack : Rust + Tauri v2, frontend Svelte 5
 | `links/` | `parse(&str) -> ParsedLink` pur + tests, puis résolution réseau |
 | `accounts/secret.rs` | Type `RobloxCookie` : `Debug` masqué, ni `Serialize` ni `Display`, effacé en mémoire à la libération |
 | `accounts/store.rs` | `accounts.json` (métadonnées, aucun secret) + `vault.dat` (un blob DPAPI : id → cookie) |
+| `accounts/vault.rs` | Format du coffre déchiffré, écrit à la main pour contrôler chaque copie du secret |
 | `accounts/login_window.rs` | Fenêtre WebView de connexion, sans aucun accès IPC |
 | `launcher.rs` | File de lancement, délai échelonné, ticket → process |
 | `instances.rs` | Association compte ↔ PID, détection de fermeture, événements |
@@ -100,15 +101,43 @@ Il signale aussi en lecture seule :
 Prérequis du test : démarrage automatique de Roblox désactivé et process `--launch-to-tray`
 quitté. À refaire à chaque changement de comportement signalé par Roblox.
 
+Observé le même jour : à la fermeture d'une partie, le client lance lui-même un
+`RobloxPlayerBeta.exe --launch-to-tray` (process enfant du client), même avec le démarrage
+automatique désactivé. Ce process reprend les objets nommés si RoMulti n'est pas ouvert : il faut
+le quitter avant de démarrer RoMulti, ou laisser RoMulti ouvert pendant les sessions de test.
+
 **Limites fixées.** RoMulti ne ferme jamais de handle dans un autre process (`DuplicateHandle` /
 `DUPLICATE_CLOSE_SOURCE`), ne lit ni n'écrit la mémoire de Roblox et ne modifie pas le registre.
 Si cette méthode cesse de fonctionner, on le documente et on s'arrête là.
+
+### Stockage
+
+Tout est dans `%LOCALAPPDATA%\io.github.azzury-dev.romulti\` : local à la machine, jamais
+synchronisé par un profil itinérant.
+
+| Fichier | Contenu | Protection |
+|---|---|---|
+| `accounts.json` | Métadonnées des comptes (id interne, alias, date d'ajout, puis pseudo, notes, tags…) | Aucune : il ne contient aucun secret, il est lisible exprès |
+| `vault.dat` | Les cookies, un par compte | Un seul blob DPAPI, portée utilisateur, entropie `RoMulti vault v1`. Supprimé quand il est vide |
+| `settings.json` | Réglages (facultatif) | Aucune |
+
+- **Coffre déchiffré à la demande.** Les cookies ne restent pas en mémoire : `vault.dat` est
+  déchiffré à chaque besoin, puis le résultat est effacé (`zeroize`). Le contenu déchiffré
+  (`RoMulti-vault 1`, puis une ligne `<uuid> <cookie>` par compte) est encodé à la main plutôt
+  qu'avec serde, pour qu'aucune copie intermédiaire du secret ne reste non effacée.
+- **Ordre des écritures.** À l'ajout, le coffre est écrit d'abord, puis `accounts.json`. À la
+  suppression, c'est l'inverse. Si l'app s'interrompt entre les deux, il reste au pire un cookie
+  orphelin chiffré, éliminé à la prochaine écriture du coffre.
+- **Écritures atomiques** : fichier temporaire, `sync_all`, puis renommage.
+- **Lecture seule en cas de doute.** Si `accounts.json` ou `vault.dat` existe mais est illisible
+  (par exemple un coffre copié depuis un autre compte Windows), le store refuse toute écriture
+  pour ne jamais l'écraser, et l'interface explique pourquoi.
 
 ## Commandes Tauri
 
 | Domaine | Commandes |
 |---|---|
-| Comptes | `accounts_list`, `account_add_login`, `account_add_cookie`, `account_update`, `account_remove`, `accounts_reorder`, `account_revalidate` |
+| Comptes | `accounts_list`, `account_add_login`, `account_add_cookie`, `account_update`, `account_remove`, `accounts_reorder`, `account_revalidate`, `vault_status` |
 | Lancement | `link_resolve`, `launch`, `launch_cancel` |
 | Instances | `instances_list`, `instance_kill` |
 | Favoris | `favorites_list`, `favorite_save`, `favorite_remove` |

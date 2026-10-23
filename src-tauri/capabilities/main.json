@@ -7,6 +7,10 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-multi-status",
-    "allow-multi-retry"
+    "allow-multi-retry",
+    "allow-accounts-list",
+    "allow-account-add-cookie",
+    "allow-account-remove",
+    "allow-vault-status"
   ]
 }

@@ -1,5 +1,6 @@
 //! Tout le code spécifique à Windows (et tout le code `unsafe`) vit ici.
 
+pub mod dpapi;
 pub mod process;
 pub mod registry;
 pub mod singleton;

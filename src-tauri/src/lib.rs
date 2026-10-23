@@ -1,25 +1,33 @@
 //! RoMulti : point d'entrée Tauri. L'architecture est décrite dans docs/ARCHITECTURE.md.
 
+// Public pour que les garanties de `RobloxCookie` soient vérifiées par des doctests.
+pub mod accounts;
 mod commands;
+mod error;
 mod multi;
 mod settings;
 mod win;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
+use crate::accounts::store::AccountStore;
 use crate::multi::MultiInstance;
 
 pub struct AppState {
     pub multi: Arc<MultiInstance>,
+    pub accounts: Mutex<AccountStore>,
 }
 
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let settings_path = app.path().app_config_dir()?.join("settings.json");
-            let (settings, settings_error) = match settings::load(&settings_path) {
+            // Toutes les données dans %LOCALAPPDATA%\io.github.azzury-dev.romulti\ :
+            // local à la machine, jamais synchronisé par un profil itinérant.
+            let data_dir = app.path().app_local_data_dir()?;
+
+            let (settings, settings_error) = match settings::load(&data_dir.join("settings.json")) {
                 Ok(s) => (s, None),
                 Err(e) => (settings::Settings::default(), Some(e)),
             };
@@ -33,12 +41,19 @@ pub fn run() {
             multi.refresh(false);
             multi::spawn_monitor(app.handle().clone(), multi.clone());
 
-            app.manage(AppState { multi });
+            app.manage(AppState {
+                multi,
+                accounts: Mutex::new(AccountStore::open(&data_dir)),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::multi::multi_status,
             commands::multi::multi_retry,
+            commands::accounts::accounts_list,
+            commands::accounts::account_add_cookie,
+            commands::accounts::account_remove,
+            commands::accounts::vault_status,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au démarrage de Tauri");
