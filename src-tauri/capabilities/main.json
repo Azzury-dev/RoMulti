@@ -10,7 +10,10 @@
     "allow-multi-retry",
     "allow-accounts-list",
     "allow-account-add-cookie",
+    "allow-account-revalidate",
     "allow-account-remove",
-    "allow-vault-status"
+    "allow-vault-status",
+    "allow-link-resolve",
+    "allow-launch"
   ]
 }

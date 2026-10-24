@@ -4,7 +4,10 @@
 pub mod accounts;
 mod commands;
 mod error;
+mod launcher;
+mod links;
 mod multi;
+mod roblox;
 mod settings;
 mod win;
 
@@ -14,10 +17,14 @@ use tauri::Manager;
 
 use crate::accounts::store::AccountStore;
 use crate::multi::MultiInstance;
+use crate::roblox::http::RobloxClient;
+use crate::settings::Settings;
 
 pub struct AppState {
     pub multi: Arc<MultiInstance>,
     pub accounts: Mutex<AccountStore>,
+    pub roblox: RobloxClient,
+    pub settings: Mutex<Settings>,
 }
 
 pub fn run() {
@@ -29,13 +36,13 @@ pub fn run() {
 
             let (settings, settings_error) = match settings::load(&data_dir.join("settings.json")) {
                 Ok(s) => (s, None),
-                Err(e) => (settings::Settings::default(), Some(e)),
+                Err(e) => (Settings::default(), Some(e)),
             };
 
             // Prendre les objets nommés le plus tôt possible, avant que l'utilisateur ne lance
             // un client.
             let multi = Arc::new(MultiInstance::new(
-                settings.singleton_objects,
+                settings.singleton_objects.clone(),
                 settings_error,
             ));
             multi.refresh(false);
@@ -44,6 +51,8 @@ pub fn run() {
             app.manage(AppState {
                 multi,
                 accounts: Mutex::new(AccountStore::open(&data_dir)),
+                roblox: RobloxClient::new()?,
+                settings: Mutex::new(settings),
             });
             Ok(())
         })
@@ -52,8 +61,11 @@ pub fn run() {
             commands::multi::multi_retry,
             commands::accounts::accounts_list,
             commands::accounts::account_add_cookie,
+            commands::accounts::account_revalidate,
             commands::accounts::account_remove,
             commands::accounts::vault_status,
+            commands::launch::link_resolve,
+            commands::launch::launch,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au démarrage de Tauri");

@@ -29,14 +29,26 @@ pub struct Settings {
     /// Noms configurables : Roblox les change parfois.
     #[serde(default = "default_singleton_objects")]
     pub singleton_objects: Vec<SingletonObject>,
+    /// Chemin de `RobloxPlayerBeta.exe` imposé (sinon détection automatique).
+    #[serde(default)]
+    pub client_path: Option<String>,
+    /// Locale passée au client (ex. `en_us`, `fr_fr`).
+    #[serde(default = "default_locale")]
+    pub locale: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             singleton_objects: default_singleton_objects(),
+            client_path: None,
+            locale: default_locale(),
         }
     }
+}
+
+fn default_locale() -> String {
+    "en_us".to_string()
 }
 
 /// Valeurs par défaut. Le nom `ROBLOX_singletonEvent` est volontairement créé en tant que

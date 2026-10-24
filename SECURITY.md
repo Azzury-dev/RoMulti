@@ -47,7 +47,9 @@ le fichier.
 ## En mémoire
 
 - Les cookies ne restent pas en mémoire : le coffre est déchiffré à chaque besoin, puis effacé
-  (`zeroize`).
+  (`zeroize`). Le ticket d'authentification obtenu au lancement est un jeton de connexion à usage
+  unique, traité comme le cookie : gardé dans un `Zeroizing<String>`, jamais journalisé, et effacé
+  de la ligne de commande dès le client lancé.
 - Dans le code, un cookie est un type `RobloxCookie` qui ne peut être ni sérialisé, ni affiché,
   ni copié, et dont l'affichage de débogage est masqué. Ces garanties sont vérifiées à la
   compilation (`src-tauri/src/accounts/secret.rs`).
@@ -72,14 +74,26 @@ le fichier.
 
 ## Réseau
 
-**État actuel (en développement) :** RoMulti n'effectue aucune requête réseau.
+Toutes les requêtes passent par un client HTTP unique (`roblox/http.rs`, rustls) qui **refuse tout
+hôte autre que `*.roblox.com` et `*.rbxcdn.com`**, y compris sur une redirection. L'hôte est
+revérifié juste avant chaque envoi.
 
-**À venir :** des requêtes uniquement vers `*.roblox.com` et `*.rbxcdn.com`, via un client HTTP
-unique qui refuse tout autre domaine, redirections comprises. La liste exacte des endpoints sera
-publiée ici.
+Endpoints appelés :
 
-L'interface ne charge que des fichiers locaux. La Content Security Policy interdit tout appel
-réseau depuis le JavaScript.
+| Endpoint | Quand | Cookie envoyé |
+|---|---|---|
+| `GET users.roblox.com/v1/users/authenticated` | Ajout / revalidation d'un compte | oui (celui du compte) |
+| `GET auth.roblox.com/v1/client-assertion` | Lancement | oui |
+| `POST auth.roblox.com/v1/authentication-ticket/` | Lancement | oui |
+| `POST apis.roblox.com/sharelinks/v1/resolve-link` | Résolution d'un lien de partage | oui |
+| `GET apis.roblox.com/universes/v1/places/<id>/universe` | Affichage du nom du jeu | non |
+| `GET games.roblox.com/v1/games?universeIds=<id>` | Affichage du nom du jeu | non |
+
+Le cookie n'est envoyé qu'à Roblox, dans l'en-tête `Cookie`, et jamais journalisé. Le ticket
+d'authentification obtenu est traité comme un secret au même titre que le cookie.
+
+L'interface (WebView) ne charge que des fichiers locaux et ne fait **aucune** requête réseau : la
+Content Security Policy l'interdit. Tout le réseau est fait côté Rust.
 
 ## Signaler une vulnérabilité
 

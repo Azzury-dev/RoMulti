@@ -7,10 +7,11 @@
 use serde::Serialize;
 use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ,
-    RRF_RT_REG_BINARY, RegCloseKey, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+    HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ,
+    REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegCloseKey, RegEnumValueW,
+    RegGetValueW, RegOpenKeyExW,
 };
-use windows::core::{HSTRING, PWSTR};
+use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_WOW64: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
@@ -153,6 +154,47 @@ fn binary_value(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>> {
     }
     data.truncate(len as usize);
     Some(data)
+}
+
+/// Commande du gestionnaire de protocole `roblox-player` (lecture seule), par exemple
+/// `"C:\...\RobloxPlayerBeta.exe" %1`. Sert à localiser le client.
+pub fn roblox_player_handler_command() -> Option<String> {
+    const HKCU_CLASSES: &str = r"Software\Classes\roblox-player\shell\open\command";
+    const CLASSES_ROOT: &str = r"roblox-player\shell\open\command";
+    sz_default(HKEY_CURRENT_USER, HKCU_CLASSES)
+        .or_else(|| sz_default(HKEY_CLASSES_ROOT, CLASSES_ROOT))
+}
+
+/// Valeur par défaut (sans nom) d'une clé, si c'est une chaîne. `None` si absente.
+fn sz_default(root: HKEY, path: &str) -> Option<String> {
+    let subkey = HSTRING::from(path);
+    let name = HSTRING::new();
+    let mut cap = 1024usize;
+    loop {
+        let mut data = vec![0u8; cap];
+        let mut len = cap as u32;
+        // SAFETY : chemins valides pendant l'appel ; la longueur passée correspond au buffer.
+        let rc = unsafe {
+            RegGetValueW(
+                root,
+                &subkey,
+                PCWSTR(name.as_ptr()),
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                None,
+                Some(data.as_mut_ptr().cast()),
+                Some(&mut len),
+            )
+        };
+        if rc == ERROR_SUCCESS {
+            let end = (len as usize).min(data.len());
+            return Some(utf16_bytes_to_string(&data[..end]));
+        }
+        if rc == ERROR_MORE_DATA && len as usize > cap {
+            cap = len as usize;
+            continue;
+        }
+        return None;
+    }
 }
 
 /// Les chaînes du registre sont en UTF-16 little-endian, terminées par un zéro (pas toujours).

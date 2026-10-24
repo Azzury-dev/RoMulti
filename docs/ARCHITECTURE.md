@@ -54,10 +54,30 @@ l'URI `roblox-player:` qui le contient n'est jamais journalisée en entier.
 
 ### Lancement d'un client
 
-Par défaut, `CreateProcessW` sur `RobloxPlayerBeta.exe` avec l'URI en argument (PID connu
-immédiatement). En secours, le protocole `roblox-player:` (compatible Bloxstrap/Fishstrap), PID
-retrouvé par différence de la liste des process. La version Microsoft Store de Roblox n'est pas
-prise en charge (elle n'honore pas `roblox-player:`).
+Chaîne complète d'un lancement (`commands/launch.rs`) :
+
+1. le cookie du compte est extrait du coffre dans un `Zeroizing<String>` (verrou relâché avant tout
+   appel réseau) ;
+2. `roblox/auth.rs` obtient le ticket d'authentification (même flux que le bouton « Jouer » du
+   site : `client-assertion` puis `authentication-ticket`) ;
+3. `roblox/client_locator.rs` localise `RobloxPlayerBeta.exe` ;
+4. `launcher.rs` assemble l'URI `roblox-player:` (URL PlaceLauncher selon le type de serveur) ;
+5. `win/process.rs` lance le client avec `CreateProcessW` et renvoie son PID. Notre copie de la
+   ligne de commande (qui contient le ticket) est effacée aussitôt après l'appel.
+
+Le ticket et le cookie ne sont jamais journalisés. La version Microsoft Store de Roblox n'est pas
+prise en charge (elle n'honore pas `roblox-player:`). Le repli par le protocole `roblox-player:`
+(pour les bootstrappers type Bloxstrap/Fishstrap) n'est pas encore implémenté : seul le lancement
+direct de l'exe l'est.
+
+### Lien collé → cible de lancement
+
+`links.rs` (fonction pure, testée) reconnaît : un placeId seul, `placeId JobId`, une URL de jeu,
+un ancien lien de serveur privé (`?privateServerLinkCode=`), un lien de partage
+(`share?code=…&type=Server`) et les deeplinks `roblox://`. Un lien de partage ne contient pas le
+placeId : il est résolu par `roblox/api.rs` (`sharelinks/v1/resolve-link`, qui nécessite une
+session, donc le cookie d'un compte). `link_resolve` renvoie une `JoinTarget` (opaque côté
+frontend), le type de serveur et le nom du jeu, affichés avant lancement puis repassés à `launch`.
 
 ### Multi-instance
 

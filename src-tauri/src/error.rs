@@ -5,6 +5,12 @@ use serde::{Serialize, Serializer};
 
 use crate::accounts::secret::CookieError;
 use crate::accounts::store::StoreError;
+use crate::links::ParseError;
+use crate::roblox::api::ApiError;
+use crate::roblox::auth::AuthError;
+use crate::roblox::client_locator::NotFound;
+use crate::roblox::http::HttpError;
+use crate::win::process::LaunchError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -12,6 +18,20 @@ pub enum AppError {
     Cookie(#[from] CookieError),
     #[error("Stockage des comptes : {0}")]
     Store(#[from] StoreError),
+    #[error("Lien : {0}")]
+    Link(#[from] ParseError),
+    #[error("Authentification : {0}")]
+    Auth(#[from] AuthError),
+    #[error("{0}")]
+    Api(#[from] ApiError),
+    #[error("Réseau : {0}")]
+    Http(#[from] HttpError),
+    #[error("{0}")]
+    Locate(#[from] NotFound),
+    #[error("{0}")]
+    Launch(#[from] LaunchError),
+    #[error("Ajoutez d'abord un compte avec un cookie valide pour résoudre un lien de partage.")]
+    NoAccountForResolve,
 }
 
 impl Serialize for AppError {

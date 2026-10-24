@@ -55,6 +55,21 @@ export interface AccountView {
   hasCookie: boolean;
 }
 
+/** Cible de lancement : opaque côté frontend (produite par link_resolve, repassée à launch). */
+export type JoinTarget = { kind: string } & Record<string, unknown>;
+
+export interface ResolvedLink {
+  target: JoinTarget;
+  placeId: number | null;
+  serverType: string;
+  gameName: string | null;
+}
+
+export interface LaunchResult {
+  accountId: string;
+  pid: number;
+}
+
 export interface StoreStatus {
   dir: string;
   accounts: number;

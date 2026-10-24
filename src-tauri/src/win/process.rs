@@ -1,19 +1,86 @@
-//! Liste des process et lecture de leur ligne de commande.
+//! Liste des process, lecture de leur ligne de commande, et lancement d'un client.
 //!
-//! Lecture seule : `OpenProcess` n'est appelé qu'avec `PROCESS_QUERY_LIMITED_INFORMATION`, le
-//! droit minimal que Windows accorde même pour les process protégés (c'est ce qu'utilise la
-//! colonne « Ligne de commande » du Gestionnaire des tâches). Aucun accès mémoire, aucune écriture.
+//! Lecture : `OpenProcess` n'est appelé qu'avec `PROCESS_QUERY_LIMITED_INFORMATION`, le droit
+//! minimal que Windows accorde même pour les process protégés (c'est ce qu'utilise la colonne
+//! « Ligne de commande » du Gestionnaire des tâches). Aucun accès mémoire, aucune injection.
 
 use std::mem::size_of;
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
 
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
-use windows::Win32::Foundation::UNICODE_STRING;
+use windows::Win32::Foundation::{CloseHandle, UNICODE_STRING};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    CreateProcessW, OpenProcess, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
+};
+use windows::core::{PCWSTR, PWSTR};
+use zeroize::Zeroize;
 
 use super::OwnedHandle;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("lancement du client impossible (erreur Windows {0})")]
+pub struct LaunchError(pub u32);
+
+/// Lance `exe` avec l'URI `roblox-player:` en argument, et renvoie le PID du client.
+///
+/// `uri` contient le ticket d'authentification (secret) : il ne doit jamais être journalisé.
+/// Notre copie de la ligne de commande est effacée après l'appel.
+pub fn launch_player(exe: &Path, uri: &str) -> Result<u32, LaunchError> {
+    // Ligne de commande : `"<exe>" <uri>` (comme le gestionnaire de protocole avec %1).
+    let mut command_line: Vec<u16> = format!("\"{}\" {uri}", exe.display())
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let application: Vec<u16> = exe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut info = PROCESS_INFORMATION::default();
+
+    // SAFETY : `application` et `command_line` sont valides, terminés par un zéro, et vivent
+    // pendant l'appel ; `command_line` est mutable comme l'exige CreateProcessW.
+    let result = unsafe {
+        CreateProcessW(
+            PCWSTR(application.as_ptr()),
+            Some(PWSTR(command_line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            PROCESS_CREATION_FLAGS(0),
+            None,
+            PCWSTR::null(),
+            &startup,
+            &mut info,
+        )
+    };
+
+    // La ligne de commande contient le ticket : on efface notre copie sans attendre.
+    command_line.zeroize();
+
+    match result {
+        Ok(()) => {
+            // On n'a pas besoin des handles du nouveau process.
+            // SAFETY : handles valides renvoyés par CreateProcessW, fermés une seule fois.
+            unsafe {
+                let _ = CloseHandle(info.hProcess);
+                let _ = CloseHandle(info.hThread);
+            }
+            Ok(info.dwProcessId)
+        }
+        Err(e) => Err(LaunchError(e.code().0 as u32 & 0xFFFF)),
+    }
+}
 
 /// PIDs des process dont l'exécutable s'appelle `exe_name` (comparaison insensible à la casse).
 pub fn pids_by_exe(exe_name: &str) -> Vec<u32> {

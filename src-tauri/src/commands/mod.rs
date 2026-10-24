@@ -2,4 +2,5 @@
 //! Chaque commande doit aussi être déclarée dans `build.rs` et accordée dans `capabilities/`.
 
 pub mod accounts;
+pub mod launch;
 pub mod multi;

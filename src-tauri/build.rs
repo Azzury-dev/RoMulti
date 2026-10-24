@@ -7,8 +7,11 @@ fn main() {
         "multi_retry",
         "accounts_list",
         "account_add_cookie",
+        "account_revalidate",
         "account_remove",
         "vault_status",
+        "link_resolve",
+        "launch",
     ];
 
     tauri_build::try_build(

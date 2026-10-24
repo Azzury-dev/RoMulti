@@ -111,6 +111,14 @@ impl AccountStore {
         self.accounts.iter().map(|a| self.view(a)).collect()
     }
 
+    /// Premier compte qui possède un cookie (pour les appels API nécessitant une session).
+    pub fn first_account_with_cookie(&self) -> Option<Uuid> {
+        self.accounts
+            .iter()
+            .map(|a| a.id)
+            .find(|id| self.cookie_ids.contains(id))
+    }
+
     pub fn status(&self) -> StoreStatus {
         StoreStatus {
             dir: self.dir.display().to_string(),
@@ -147,6 +155,29 @@ impl AccountStore {
         Ok(self.view(&account))
     }
 
+    /// Renseigne l'identité Roblox d'un compte (après validation du cookie).
+    pub fn set_identity(
+        &mut self,
+        id: Uuid,
+        user_id: u64,
+        username: &str,
+        display_name: &str,
+    ) -> Result<AccountView, StoreError> {
+        self.ensure_writable()?;
+        let mut accounts = self.accounts.clone();
+        let account = accounts
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or(StoreError::NotFound)?;
+        account.user_id = Some(user_id);
+        account.username = Some(username.to_string());
+        account.display_name = Some(display_name.to_string());
+        let updated = account.clone();
+        write_accounts(&self.dir, &accounts)?;
+        self.accounts = accounts;
+        Ok(self.view(&updated))
+    }
+
     pub fn remove(&mut self, id: Uuid) -> Result<(), StoreError> {
         self.ensure_writable()?;
         let position = self
@@ -165,7 +196,6 @@ impl AccountStore {
     }
 
     /// Donne accès au cookie le temps de `f`, puis l'efface de la mémoire.
-    #[cfg_attr(not(test), allow(dead_code))] // utilisé à l'étape 3 (ticket d'authentification)
     pub fn with_cookie<R>(
         &self,
         id: Uuid,
