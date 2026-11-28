@@ -1,11 +1,11 @@
-//! Construction de l'URI de lancement. La logique réseau (ticket) est dans `roblox/`, la création
-//! du process dans `win/process.rs` ; ce module assemble les morceaux non secrets.
+//! Builds the launch URI. The network logic (ticket) lives in `roblox/`, the process creation in
+//! `win/process.rs`; this module assembles the non-secret pieces.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::roblox::endpoints::{JoinTarget, place_launcher_url, player_uri};
 
-/// Assemble l'URI `roblox-player:` finale. `ticket` est secret : ne pas journaliser le résultat.
+/// Assembles the final `roblox-player:` URI. `ticket` is a secret: never log the result.
 pub fn build_launch_uri(ticket: &str, target: &JoinTarget, locale: &str) -> String {
     let browser_tracker_id = browser_tracker_id();
     let launch_time = now_ms();
@@ -26,7 +26,7 @@ fn now_ms() -> u128 {
         .unwrap_or(0)
 }
 
-/// Identifiant de suivi plausible (16 chiffres). Non sensible ; pas besoin d'aléa cryptographique.
+/// A plausible tracking id (16 digits). Not sensitive; no cryptographic randomness needed.
 fn browser_tracker_id() -> u64 {
     let nanos = now_ms() as u64;
     1_000_000_000_000_000 + (nanos.wrapping_mul(2_654_435_761) % 9_000_000_000_000_000)

@@ -1,4 +1,4 @@
-// Miroir des structures Rust renvoyées par les commandes (serde, camelCase).
+// Mirror of the Rust structs returned by the commands (serde, camelCase).
 
 export type ObjectKind = "mutex" | "event";
 
@@ -40,7 +40,21 @@ export interface Notice {
   steps: string[];
 }
 
-/** Un compte tel que le frontend le voit : aucun cookie, seulement des métadonnées. */
+/** Category colors (stable keys; must mirror ACCOUNT_COLORS on the Rust side). */
+export const ACCOUNT_COLORS = [
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "teal",
+  "blue",
+  "purple",
+  "pink",
+  "gray",
+] as const;
+export type AccountColor = (typeof ACCOUNT_COLORS)[number];
+
+/** An account as the frontend sees it: no cookie, metadata only. */
 export interface AccountView {
   id: string;
   alias: string;
@@ -50,12 +64,45 @@ export interface AccountView {
   notes: string;
   color: string | null;
   tags: string[];
-  /** Secondes Unix. */
+  group: string;
+  /** Unix seconds. */
   createdAt: number;
   hasCookie: boolean;
 }
 
-/** Cible de lancement : opaque côté frontend (produite par link_resolve, repassée à launch). */
+/** Editable metadata of an account (what the "Edit" form sends back). */
+export interface AccountMeta {
+  alias: string;
+  notes: string;
+  color: string | null;
+  tags: string[];
+  group: string;
+}
+
+/** A running Roblox client (instances view). */
+export interface Instance {
+  pid: number;
+  accountId: string | null;
+  alias: string | null;
+  placeId: number | null;
+  launchedByRomulti: boolean;
+  launchedAt: number | null;
+  /** Client window minimized; null while it has no window yet (starting up). */
+  minimized: boolean | null;
+  /** Efficiency mode (low priority + EcoQoS); null when Windows denies the read. */
+  efficiencyMode: boolean | null;
+}
+
+/** Settings editable from the UI. */
+export interface SettingsView {
+  locale: string;
+  clientPath: string | null;
+  launchStaggerMs: number;
+  /** The window's close button hides RoMulti to the notification area instead of quitting. */
+  closeToTray: boolean;
+}
+
+/** Launch target: opaque to the frontend (produced by link_resolve, passed back to launch). */
 export type JoinTarget = { kind: string } & Record<string, unknown>;
 
 export interface ResolvedLink {

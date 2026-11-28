@@ -1,8 +1,8 @@
-//! Client HTTP unique de l'application.
+//! The application's single HTTP client.
 //!
-//! Garde-fou central : **aucune requête ne part vers un autre domaine que `*.roblox.com` ou
-//! `*.rbxcdn.com`**. L'hôte est vérifié avant chaque envoi, et une politique de redirection
-//! refuse toute redirection vers un hôte non autorisé. Les cookies ne sont jamais journalisés.
+//! Central safeguard: **no request ever goes to a host other than `*.roblox.com` or
+//! `*.rbxcdn.com`**. The host is checked before each send, and a redirect policy refuses any
+//! redirect towards a host that is not allowed. Cookies are never logged.
 
 use std::sync::Arc;
 
@@ -11,19 +11,19 @@ use serde::de::DeserializeOwned;
 
 use super::endpoints::is_allowed_host;
 
-/// User-Agent proche d'un navigateur : certains endpoints Roblox filtrent les autres.
+/// A browser-like User-Agent: some Roblox endpoints filter out the others.
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
      Chrome/128.0.0.0 Safari/537.36";
 
 #[derive(Debug, thiserror::Error)]
 pub enum HttpError {
-    #[error("hôte non autorisé (seuls *.roblox.com et *.rbxcdn.com le sont)")]
+    #[error("host not allowed (only *.roblox.com and *.rbxcdn.com are)")]
     DisallowedHost,
-    #[error("réseau : {0}")]
+    #[error("network: {0}")]
     Network(String),
-    #[error("réponse inattendue de Roblox (code {0})")]
+    #[error("unexpected response from Roblox (status {0})")]
     BadStatus(u16),
-    #[error("réponse de Roblox illisible")]
+    #[error("unreadable response from Roblox")]
     Decode,
 }
 
@@ -43,8 +43,8 @@ impl RobloxClient {
         Ok(Self { client })
     }
 
-    /// GET renvoyant du JSON. `cookie` : valeur brute de `.ROBLOSECURITY` si la requête est
-    /// authentifiée.
+    /// GET returning JSON. `cookie`: the raw `.ROBLOSECURITY` value when the request is
+    /// authenticated.
     pub async fn get_json<T: DeserializeOwned>(
         &self,
         url: &str,
@@ -60,7 +60,7 @@ impl RobloxClient {
         read_json(url, response).await
     }
 
-    /// POST authentifié renvoyant du JSON (gère le CSRF).
+    /// Authenticated POST returning JSON (handles CSRF).
     pub async fn post_json<T: DeserializeOwned>(
         &self,
         url: &str,
@@ -71,8 +71,8 @@ impl RobloxClient {
         read_json(url, response).await
     }
 
-    /// POST authentifié avec corps JSON, en gérant le jeton CSRF (403 → relance). Renvoie la
-    /// réponse brute : l'appelant peut lire un en-tête (ex. le ticket) ou le corps.
+    /// Authenticated POST with a JSON body, handling the CSRF token (403 -> retry). Returns the
+    /// raw response: the caller may read a header (the ticket, for instance) or the body.
     pub async fn post_csrf(
         &self,
         url: &str,
@@ -88,8 +88,8 @@ impl RobloxClient {
         .await
     }
 
-    /// Envoie la requête ; si Roblox répond 403 avec un `x-csrf-token`, relance une fois avec ce
-    /// jeton. Le jeton n'est pas mis en cache (il dépend de la session du compte).
+    /// Sends the request; when Roblox answers 403 with an `x-csrf-token`, retries once with that
+    /// token. The token is not cached (it depends on the account's session).
     async fn send_with_csrf(
         &self,
         build: impl Fn(Option<&str>) -> reqwest::RequestBuilder,
@@ -107,8 +107,8 @@ impl RobloxClient {
         Ok(first)
     }
 
-    /// Vérifie l'hôte, puis exécute sur le client configuré (User-Agent, https_only, politique de
-    /// redirection). L'hôte est revalidé ici, filet de sécurité en cas d'erreur de construction.
+    /// Checks the host, then runs on the configured client (User-Agent, https_only, redirect
+    /// policy). The host is revalidated here as a safety net in case a URL was built wrongly.
     async fn send(&self, req: reqwest::RequestBuilder) -> Result<Response, HttpError> {
         let request = req.build().map_err(|e| HttpError::Network(e.to_string()))?;
         if !request.url().host_str().is_some_and(is_allowed_host) {
@@ -160,11 +160,11 @@ fn check_url(url: &str) -> Result<(), HttpError> {
     }
 }
 
-/// Suit les redirections uniquement vers des hôtes autorisés, sinon les arrête.
+/// Follows redirects only towards allowed hosts, and stops them otherwise.
 fn allowlist_redirect_policy() -> redirect::Policy {
     redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 5 {
-            return attempt.error("trop de redirections");
+            return attempt.error("too many redirects");
         }
         match attempt.url().host_str() {
             Some(host) if is_allowed_host(host) => attempt.follow(),
@@ -189,7 +189,7 @@ mod tests {
             Err(HttpError::DisallowedHost)
         ));
         assert!(matches!(
-            check_url("pas une url"),
+            check_url("not a url"),
             Err(HttpError::DisallowedHost)
         ));
     }

@@ -1,8 +1,9 @@
-//! Localisation de `RobloxPlayerBeta.exe`.
+//! Locating `RobloxPlayerBeta.exe`.
 //!
-//! Ordre : chemin configuré par l'utilisateur → version la plus récente dans
-//! `%LOCALAPPDATA%\Roblox\Versions\` → chemin du gestionnaire de protocole `roblox-player`.
-//! La version Microsoft Store n'est pas prise en charge (elle n'honore pas `roblox-player:`).
+//! When a path is configured in the options, that one is always used (an error when it is
+//! invalid, never a silent fallback). Otherwise: the newest version inside
+//! `%LOCALAPPDATA%\Roblox\Versions\`, then the `roblox-player` protocol handler's command.
+//! The Microsoft Store version is not supported (it does not honor `roblox-player:`).
 
 use std::path::PathBuf;
 
@@ -11,27 +12,47 @@ use crate::win::registry;
 const EXE: &str = "RobloxPlayerBeta.exe";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "RobloxPlayerBeta.exe est introuvable. Installez Roblox, ou indiquez son chemin dans les réglages."
-)]
-pub struct NotFound;
+pub enum LocateError {
+    #[error(
+        "RobloxPlayerBeta.exe could not be found. Install Roblox, or set its path in the options."
+    )]
+    NotFound,
+    #[error("Client path (options) not found: {0}")]
+    ConfiguredMissing(String),
+    #[error("The client path (options) must point to RobloxPlayerBeta.exe or its folder: {0}")]
+    ConfiguredNotPlayer(String),
+}
 
-pub fn locate(configured: Option<&str>) -> Result<PathBuf, NotFound> {
-    if let Some(path) = configured
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
+pub fn locate(configured: Option<&str>) -> Result<PathBuf, LocateError> {
+    if let Some(input) = configured.map(str::trim).filter(|p| !p.is_empty()) {
+        return configured_path(input);
+    }
+    newest_in_versions()
+        .or_else(from_handler)
+        .ok_or(LocateError::NotFound)
+}
+
+/// The path typed in the options, normalized: quotes stripped (Explorer's "Copy as path" adds
+/// them), and a folder completed with `RobloxPlayerBeta.exe`.
+///
+/// Only `RobloxPlayerBeta.exe` is accepted: its command line carries the authentication ticket,
+/// which must be handed to the Roblox client and to nothing else.
+pub fn configured_path(input: &str) -> Result<PathBuf, LocateError> {
+    let input = input.trim().trim_matches('"').trim();
+    let mut path = PathBuf::from(input);
+    if path.is_dir() {
+        path.push(EXE);
+    }
+    if !path
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case(EXE))
     {
-        return Ok(path);
+        return Err(LocateError::ConfiguredNotPlayer(input.to_string()));
     }
-    if let Some(path) = newest_in_versions() {
-        return Ok(path);
+    if !path.is_file() {
+        return Err(LocateError::ConfiguredMissing(path.display().to_string()));
     }
-    if let Some(path) = from_handler() {
-        return Ok(path);
-    }
-    Err(NotFound)
+    Ok(path)
 }
 
 fn versions_dir() -> Option<PathBuf> {
@@ -39,7 +60,7 @@ fn versions_dir() -> Option<PathBuf> {
     Some(PathBuf::from(local).join("Roblox").join("Versions"))
 }
 
-/// `RobloxPlayerBeta.exe` de la version au dossier le plus récemment modifié.
+/// The `RobloxPlayerBeta.exe` of the most recently modified version folder.
 fn newest_in_versions() -> Option<PathBuf> {
     let dir = versions_dir()?;
     std::fs::read_dir(dir)
@@ -64,13 +85,14 @@ fn from_handler() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Extrait le chemin de l'exe d'une commande de registre, ex. `"C:\...\RobloxPlayerBeta.exe" %1`.
+/// Extracts the executable path from a registry command, e.g.
+/// `"C:\...\RobloxPlayerBeta.exe" %1`.
 fn exe_from_command(command: &str) -> Option<PathBuf> {
     let command = command.trim();
     let path = if let Some(rest) = command.strip_prefix('"') {
-        rest.split('"').next()? // entre guillemets
+        rest.split('"').next()? // between quotes
     } else {
-        command.split_whitespace().next()? // premier mot
+        command.split_whitespace().next()? // first word
     };
     let path = PathBuf::from(path);
     path.file_name()
@@ -105,19 +127,47 @@ mod tests {
     }
 
     #[test]
-    fn configured_nonexistent_path_is_ignored() {
-        let bogus = "C:\\n-existe-pas\\RobloxPlayerBeta.exe";
-        assert_ne!(locate(Some(bogus)).ok(), Some(PathBuf::from(bogus)));
+    fn configured_nonexistent_path_is_an_error() {
+        let bogus = "C:\\does-not-exist\\RobloxPlayerBeta.exe";
+        assert!(matches!(
+            locate(Some(bogus)),
+            Err(LocateError::ConfiguredMissing(_))
+        ));
     }
 
-    /// Sur la machine de dev, Roblox est installé : au moins une méthode doit le trouver.
-    /// Ignoré ailleurs (ex. CI sans Roblox).
+    #[test]
+    fn configured_path_accepts_quotes_and_folders_but_only_the_player() {
+        let dir = std::env::temp_dir().join(format!("romulti-locator-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join(EXE);
+        std::fs::write(&exe, b"").unwrap();
+        let other = dir.join("other.exe");
+        std::fs::write(&other, b"").unwrap();
+
+        let quoted = format!("  \"{}\"  ", exe.display());
+        assert_eq!(locate(Some(&quoted)), Ok(exe.clone()));
+        assert_eq!(locate(Some(&dir.display().to_string())), Ok(exe.clone()));
+        assert!(matches!(
+            locate(Some(&other.display().to_string())),
+            Err(LocateError::ConfiguredNotPlayer(_))
+        ));
+        // Empty or blank: auto-detection (no configured-path error).
+        assert!(!matches!(
+            locate(Some("   ")),
+            Err(LocateError::ConfiguredMissing(_) | LocateError::ConfiguredNotPlayer(_))
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// On a dev machine Roblox is installed: at least one method must find it.
+    /// Skipped elsewhere (e.g. CI without Roblox).
     #[test]
     fn finds_roblox_if_installed() {
         if let Some(dir) = versions_dir()
             && dir.exists()
         {
-            // Peut être None si aucune version complète ; on vérifie juste l'absence de panique.
+            // May be None when no version is complete; we only check that it does not panic.
             let _ = locate(None);
         }
     }

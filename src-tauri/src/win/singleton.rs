@@ -1,28 +1,29 @@
-//! Objets nommés qui empêchent Roblox de fermer les autres clients.
+//! Named objects that keep Roblox from closing the other clients.
 //!
-//! Comment Roblox impose une seule instance (code source 2016 rendu public, cohérent avec ce
-//! qu'on observe en 2026 : un event `ROBLOX_singletonEvent` et un mutex `ROBLOX_singletonMutex`
-//! existent tant qu'un client tourne) :
-//!   1. `CreateEvent("ROBLOX_singletonEvent")`. Si l'appel échoue, le client saute toute la
-//!      logique d'instance unique et démarre normalement.
-//!   2. `CreateMutex("ROBLOX_singletonMutex", propriétaire)`, puis il signale l'event (ce qui
-//!      ferme le client précédent) jusqu'à obtenir le mutex.
-//!   3. Une fois le mutex obtenu, il attend l'event et se ferme quand un client plus récent le
-//!      signale.
+//! How Roblox enforces a single instance (2016 source code made public, consistent with what is
+//! observed in 2026: a `ROBLOX_singletonEvent` event and a `ROBLOX_singletonMutex` mutex exist as
+//! long as a client is running):
+//!   1. `CreateEvent("ROBLOX_singletonEvent")`. If that call fails, the client skips the whole
+//!      single-instance logic and starts normally.
+//!   2. `CreateMutex("ROBLOX_singletonMutex", owner)`, then it signals the event (which closes the
+//!      previous client) until it obtains the mutex.
+//!   3. Once it owns the mutex, it waits on the event and closes itself when a newer client
+//!      signals it.
 //!
-//! RoMulti crée ces noms dans SON propre process, avant que Roblox ne démarre :
-//!   - `ROBLOX_singletonEvent` en tant que *mutex* : le `CreateEvent` de Roblox échoue alors avec
-//!     `ERROR_INVALID_HANDLE` (un objet d'un autre type porte déjà ce nom), donc l'étape 1 saute.
-//!     Créer un *event* de ce nom ne servirait à rien : Roblox l'ouvrirait normalement.
-//!   - `ROBLOX_singletonMutex`, détenu : si l'étape 1 change un jour, aucun client n'obtient le
-//!     mutex, donc aucun n'atteint l'étape 3.
+//! RoMulti creates those names in ITS own process, before Roblox starts:
+//!   - `ROBLOX_singletonEvent` as a *mutex*: Roblox's `CreateEvent` then fails with
+//!     `ERROR_INVALID_HANDLE` (an object of a different type already carries that name), so step 1
+//!     is skipped. Creating an *event* with that name would achieve nothing: Roblox would simply
+//!     open it.
+//!   - `ROBLOX_singletonMutex`, held, as a second line of defense: no client can obtain the mutex,
+//!     so none reaches step 3.
 //!
-//! Rien n'est fait dans le process Roblox lui-même. Que les clients actuels se comportent encore
-//! comme en 2016 est justement ce que le test de l'étape 1 vérifie.
+//! Nothing is done inside the Roblox process itself. Whether current clients still behave as they
+//! did in 2016 is exactly what the step 1 test verifies.
 //!
-//! Point Windows important : la propriété d'un mutex appartient à un *thread*. Si ce thread se
-//! termine, le mutex devient « abandonné » et un autre process peut le prendre. Tous les handles
-//! sont donc créés, détenus et fermés par un thread dédié qui vit aussi longtemps que l'app.
+//! Important Windows detail: mutex ownership belongs to a *thread*. If that thread exits, the
+//! mutex becomes "abandoned" and another process can take it. Every handle is therefore created,
+//! held and closed by a dedicated thread that lives as long as the app.
 
 use std::sync::mpsc;
 use std::thread;
@@ -39,17 +40,17 @@ use crate::settings::{ObjectKind, SingletonObject};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ObjectState {
-    /// Pas encore tenté (un client Roblox tournait déjà au démarrage).
+    /// Not attempted yet (a Roblox client was already running at startup).
     Pending,
-    /// Créé et détenu par RoMulti.
+    /// Created and held by RoMulti.
     Held,
-    /// Créé avec succès mais relâché, parce qu'un autre objet de la liste n'a pas pu être pris.
+    /// Created successfully but released, because another object in the list could not be taken.
     Free,
-    /// Le nom existe déjà avec le même type : quelqu'un l'a créé avant nous.
+    /// The name already exists with the same type: someone created it before us.
     AlreadyExists,
-    /// Le nom existe déjà avec un autre type d'objet (ex. l'event créé par un client Roblox).
+    /// The name already exists with a different object type (e.g. the event a Roblox client made).
     TakenByOtherType,
-    /// Autre erreur Win32 (voir `error_code`).
+    /// Another Win32 error (see `error_code`).
     Failed,
 }
 
@@ -79,7 +80,7 @@ enum Command {
     Release(mpsc::Sender<()>),
 }
 
-/// Accès au thread propriétaire des objets nommés.
+/// Access to the thread that owns the named objects.
 pub struct SingletonHolder {
     tx: mpsc::Sender<Command>,
 }
@@ -90,12 +91,12 @@ impl SingletonHolder {
         thread::Builder::new()
             .name("singleton-holder".into())
             .spawn(move || holder_thread(rx))
-            .expect("impossible de démarrer le thread singleton-holder");
+            .expect("could not start the singleton-holder thread");
         Self { tx }
     }
 
-    /// Tente de créer et détenir tous les objets. Tout ou rien : si un seul échoue, ceux qui
-    /// avaient été créés sont relâchés. Sans effet si les objets sont déjà détenus.
+    /// Tries to create and hold every object. All or nothing: if a single one fails, the ones
+    /// already created are released. A no-op when the objects are already held.
     pub fn claim(&self, objects: &[SingletonObject]) -> Vec<ObjectReport> {
         let (reply_tx, reply_rx) = mpsc::channel();
         if self
@@ -108,7 +109,6 @@ impl SingletonHolder {
         reply_rx.recv().unwrap_or_default()
     }
 
-    /// Relâche tous les objets détenus.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn release(&self) {
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -118,7 +118,7 @@ impl SingletonHolder {
     }
 }
 
-/// Objet détenu. Le `Drop` doit s'exécuter sur le thread propriétaire (voir l'en-tête).
+/// A held object. Its `Drop` must run on the owning thread (see the module header).
 struct HeldObject {
     handle: HANDLE,
     object: SingletonObject,
@@ -126,7 +126,7 @@ struct HeldObject {
 
 impl Drop for HeldObject {
     fn drop(&mut self) {
-        // SAFETY : handle valide créé par ce thread, qui est aussi propriétaire du mutex.
+        // SAFETY: a valid handle created by this thread, which also owns the mutex.
         unsafe {
             if self.object.kind == ObjectKind::Mutex {
                 let _ = ReleaseMutex(self.handle);
@@ -183,27 +183,27 @@ fn holder_thread(rx: mpsc::Receiver<Command>) {
     }
 }
 
-/// Crée l'objet. Échoue s'il existait déjà : on ne veut détenir que des objets créés par nous.
+/// Creates the object. Fails when it already existed: we only ever want to hold objects we made.
 fn create(object: &SingletonObject) -> Result<HANDLE, (ObjectState, Option<u32>)> {
     let name = HSTRING::from(object.name.as_str());
 
-    // SAFETY : `name` vit pendant l'appel ; pas d'attributs de sécurité (défaut de l'utilisateur).
+    // SAFETY: `name` lives for the duration of the call; no security attributes (the user's
+    // default). A mutex is created as its owner, so no Roblox client can obtain it; an event is
+    // created manual-reset and non-signaled.
     let result = unsafe {
         match object.kind {
-            // Propriétaire dès la création : aucun client Roblox ne pourra l'obtenir.
             ObjectKind::Mutex => CreateMutexW(None, true, &name),
-            // Reset manuel, non signalé.
             ObjectKind::Event => CreateEventW(None, true, false, &name),
         }
     };
-    // Doit être lu juste après l'appel : en cas de succès, indique si l'objet existait déjà.
-    // SAFETY : aucune précondition.
+    // Must be read right after the call: on success it tells whether the object already existed.
+    // SAFETY: no precondition.
     let last_error = unsafe { GetLastError() };
 
     match result {
         Ok(handle) if last_error == ERROR_ALREADY_EXISTS => {
-            // On a obtenu un handle vers l'objet de quelqu'un d'autre : on le referme aussitôt.
-            // SAFETY : handle valide renvoyé ci-dessus.
+            // We got a handle to someone else's object: close it immediately.
+            // SAFETY: a valid handle returned above.
             unsafe {
                 let _ = CloseHandle(handle);
             }
@@ -222,7 +222,7 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    /// Noms uniques pour ne jamais toucher aux vrais objets de Roblox pendant les tests.
+    /// Unique names, so Roblox's real objects are never touched during the tests.
     fn unique(tag: &str) -> String {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -261,7 +261,6 @@ mod tests {
             [ObjectState::AlreadyExists; 2]
         );
 
-        // Après relâchement, les noms sont de nouveau libres.
         first.release();
         assert_eq!(states(&second.claim(&objects)), [ObjectState::Held; 2]);
     }
@@ -274,8 +273,8 @@ mod tests {
         assert_eq!(states(&holder.claim(&objects)), [ObjectState::Held]);
     }
 
-    /// Le mécanisme sur lequel repose RoMulti : un mutex qui porte le nom attendu pour un event
-    /// fait échouer la création de l'event.
+    /// The mechanism RoMulti relies on: a mutex carrying the name expected for an event makes the
+    /// event's creation fail.
     #[test]
     fn mutex_squatting_an_event_name_blocks_event_creation() {
         let name = unique("squat");
@@ -303,7 +302,6 @@ mod tests {
             [ObjectState::Free, ObjectState::AlreadyExists]
         );
 
-        // Le premier nom a bien été relâché : un troisième holder peut le prendre.
         let third = SingletonHolder::spawn();
         assert_eq!(
             states(&third.claim(&[mutex(&free_name)])),

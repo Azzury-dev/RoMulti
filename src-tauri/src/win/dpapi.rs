@@ -1,8 +1,8 @@
-//! Chiffrement DPAPI (`CryptProtectData`), portée utilisateur Windows.
+//! DPAPI encryption (`CryptProtectData`), Windows user scope.
 //!
-//! Windows dérive la clé des identifiants de session de l'utilisateur : seul ce compte Windows,
-//! sur cette machine, peut déchiffrer. Limite assumée (voir SECURITY.md) : n'importe quel
-//! programme qui s'exécute sous ce même compte Windows peut aussi déchiffrer.
+//! Windows derives the key from the user's logon credentials: only that Windows account, on that
+//! machine, can decrypt. Accepted limitation (see SECURITY.md): any program running under that
+//! same Windows account can decrypt it too.
 
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Cryptography::{
@@ -11,14 +11,14 @@ use windows::Win32::Security::Cryptography::{
 use windows::core::HSTRING;
 use zeroize::{Zeroize, Zeroizing};
 
-/// Chiffre `plain`. `entropy` n'est pas un secret (il est dans le code source) : il évite
-/// seulement qu'un appel DPAPI générique, sans entropie, déchiffre le blob.
+/// Encrypts `plain`. `entropy` is not a secret (it is in the source code): it only prevents a
+/// generic DPAPI call, made without entropy, from decrypting the blob.
 pub fn protect(plain: &[u8], entropy: &[u8], description: &str) -> windows::core::Result<Vec<u8>> {
     let input = blob(plain);
     let entropy = blob(entropy);
     let mut output = CRYPT_INTEGER_BLOB::default();
-    // SAFETY : les blobs d'entrée pointent vers des slices valides pendant l'appel (lecture
-    // seule) ; Windows alloue la sortie, libérée par `take_output`.
+    // SAFETY: the input blobs point to valid slices for the duration of the call (read only);
+    // Windows allocates the output, freed by `take_output`.
     unsafe {
         CryptProtectData(
             &input,
@@ -33,13 +33,13 @@ pub fn protect(plain: &[u8], entropy: &[u8], description: &str) -> windows::core
     Ok(take_output(output).to_vec())
 }
 
-/// Déchiffre un blob produit par `protect`, avec la même entropie. Le résultat est effacé de la
-/// mémoire quand il est libéré.
+/// Decrypts a blob produced by `protect`, with the same entropy. The result is wiped from memory
+/// when it is dropped.
 pub fn unprotect(encrypted: &[u8], entropy: &[u8]) -> windows::core::Result<Zeroizing<Vec<u8>>> {
     let input = blob(encrypted);
     let entropy = blob(entropy);
     let mut output = CRYPT_INTEGER_BLOB::default();
-    // SAFETY : idem `protect`.
+    // SAFETY: same as `protect`.
     unsafe {
         CryptUnprotectData(
             &input,
@@ -57,18 +57,18 @@ pub fn unprotect(encrypted: &[u8], entropy: &[u8]) -> windows::core::Result<Zero
 fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
     CRYPT_INTEGER_BLOB {
         cbData: data.len() as u32,
-        // L'API prend un *mut mais n'écrit pas dans les blobs d'entrée.
+        // The API takes a *mut but does not write into the input blobs.
         pbData: data.as_ptr() as *mut u8,
     }
 }
 
-/// Copie le buffer alloué par Windows, l'efface, puis le libère.
+/// Copies the buffer Windows allocated, wipes it, then frees it.
 fn take_output(output: CRYPT_INTEGER_BLOB) -> Zeroizing<Vec<u8>> {
     if output.pbData.is_null() {
         return Zeroizing::new(Vec::new());
     }
-    // SAFETY : Windows garantit `cbData` octets valides à `pbData` jusqu'au LocalFree, appelé
-    // une seule fois ici.
+    // SAFETY: Windows guarantees `cbData` valid bytes at `pbData` until the LocalFree, which is
+    // called exactly once here.
     unsafe {
         let data = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
         let copy = Zeroizing::new(data.to_vec());
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let secret = b"un secret de test";
+        let secret = b"a test secret";
         let encrypted = protect(secret, ENTROPY, "test").unwrap();
         assert_eq!(unprotect(&encrypted, ENTROPY).unwrap().as_slice(), secret);
     }
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn wrong_entropy_fails() {
         let encrypted = protect(b"x", ENTROPY, "test").unwrap();
-        assert!(unprotect(&encrypted, b"autre entropie").is_err());
+        assert!(unprotect(&encrypted, b"other entropy").is_err());
     }
 
     #[test]
@@ -114,6 +114,6 @@ mod tests {
 
     #[test]
     fn garbage_fails() {
-        assert!(unprotect(b"pas un blob DPAPI", ENTROPY).is_err());
+        assert!(unprotect(b"not a DPAPI blob", ENTROPY).is_err());
     }
 }

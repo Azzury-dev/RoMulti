@@ -1,13 +1,13 @@
-//! Format du coffre une fois déchiffré. Écrit à la main plutôt qu'avec serde, pour contrôler
-//! chaque copie du secret en mémoire (pas de `String` intermédiaire jamais effacée).
+//! Format of the vault once decrypted. Written by hand rather than with serde, so that every
+//! copy of the secret in memory is accounted for (no intermediate `String` left un-wiped).
 //!
 //! ```text
 //! RoMulti-vault 1
-//! <uuid du compte> <cookie>
-//! <uuid du compte> <cookie>
+//! <account uuid> <cookie>
+//! <account uuid> <cookie>
 //! ```
 //!
-//! Un cookie validé ne contient ni espace ni retour à la ligne, donc le format est sans ambiguïté.
+//! A validated cookie contains neither spaces nor line breaks, so the format is unambiguous.
 
 use std::collections::HashSet;
 
@@ -20,16 +20,16 @@ const HEADER: &str = "RoMulti-vault 1";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum VaultFormatError {
-    #[error("en-tête inconnu")]
+    #[error("unknown header")]
     BadHeader,
-    #[error("ligne {0} illisible")]
+    #[error("line {0} is unreadable")]
     BadLine(usize),
-    #[error("identifiant de compte en double (ligne {0})")]
+    #[error("duplicate account id (line {0})")]
     DuplicateId(usize),
 }
 
 pub fn encode(entries: &[(Uuid, RobloxCookie)]) -> Zeroizing<Vec<u8>> {
-    // Taille exacte calculée d'avance : aucune réallocation ne laisse de copie non effacée.
+    // Exact size computed up front: no reallocation leaves an un-wiped copy behind.
     let size = HEADER.len()
         + 1
         + entries
@@ -48,7 +48,7 @@ pub fn encode(entries: &[(Uuid, RobloxCookie)]) -> Zeroizing<Vec<u8>> {
     out
 }
 
-/// Les erreurs ne contiennent jamais le contenu d'une ligne, seulement son numéro.
+/// The errors never contain the content of a line, only its number.
 pub fn decode(bytes: &[u8]) -> Result<Vec<(Uuid, RobloxCookie)>, VaultFormatError> {
     let text = std::str::from_utf8(bytes).map_err(|_| VaultFormatError::BadHeader)?;
     let mut lines = text.split('\n');
@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn rejects_unknown_header() {
         assert_eq!(
-            decode(b"autre chose\n").unwrap_err(),
+            decode(b"something else\n").unwrap_err(),
             VaultFormatError::BadHeader
         );
         assert_eq!(
@@ -125,9 +125,9 @@ mod tests {
     fn rejects_bad_lines_without_echoing_them() {
         let id = Uuid::new_v4();
         let cases = [
-            format!("{HEADER}\nsans-espace\n"),
-            format!("{HEADER}\npas-un-uuid _|TEST-COOKIE|_0123456789abcdef0123456789\n"),
-            format!("{HEADER}\n{id} trop-court\n"),
+            format!("{HEADER}\nno-space\n"),
+            format!("{HEADER}\nnot-a-uuid _|TEST-COOKIE|_0123456789abcdef0123456789\n"),
+            format!("{HEADER}\n{id} too-short\n"),
         ];
         for case in cases {
             let error = decode(case.as_bytes()).unwrap_err();

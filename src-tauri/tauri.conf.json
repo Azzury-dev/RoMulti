@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "freezePrototype": true,
+      "freezePrototype": false,
       "csp": {
         "default-src": "'self'",
         "script-src": "'self'",
@@ -58,7 +58,7 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "Launcher multi-instance Roblox open source",
+    "shortDescription": "Open-source multi-instance Roblox launcher",
     "copyright": "MIT - Azzury-dev"
   }
 }

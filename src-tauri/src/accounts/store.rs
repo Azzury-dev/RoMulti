@@ -1,12 +1,12 @@
-//! Stockage des comptes sur disque, dans le dossier de données locales de l'app :
+//! On-disk account storage, inside the app's local data folder:
 //!
-//! - `accounts.json` : métadonnées en clair, lisibles par l'utilisateur, **aucun secret** ;
-//! - `vault.dat` : un seul blob DPAPI (portée utilisateur) contenant `id → cookie`.
-//!   Supprimé quand il n'y a plus aucun cookie.
+//! - `accounts.json`: plain-text metadata, readable by the user, **no secret**;
+//! - `vault.dat`: a single DPAPI blob (user scope) holding `id -> cookie`. Deleted when no
+//!   cookie is left.
 //!
-//! Les cookies ne restent pas en mémoire : le coffre est déchiffré à chaque besoin, puis effacé.
-//! Écritures atomiques (fichier temporaire puis renommage). Si un fichier existant est illisible,
-//! le store passe en lecture seule pour ne jamais l'écraser.
+//! Cookies do not stay in memory: the vault is decrypted whenever needed, then wiped. Writes are
+//! atomic (temporary file then rename). When an existing file cannot be read, the store switches
+//! to read-only so it never overwrites it.
 
 use std::collections::HashSet;
 use std::fs;
@@ -19,37 +19,40 @@ use uuid::Uuid;
 
 use super::secret::RobloxCookie;
 use super::vault::{self, VaultFormatError};
-use super::{Account, AccountView, AliasTooLong, normalize_alias};
+use super::{
+    Account, AccountView, AliasTooLong, normalize_alias, normalize_color, normalize_group,
+    normalize_notes, normalize_tags,
+};
 use crate::win::dpapi;
 
 pub const ACCOUNTS_FILE: &str = "accounts.json";
 pub const VAULT_FILE: &str = "vault.dat";
-/// Pas un secret (voir `dpapi::protect`).
+/// Not a secret (see `dpapi::protect`).
 const VAULT_ENTROPY: &[u8] = b"RoMulti vault v1";
 const VAULT_DESCRIPTION: &str = "RoMulti vault";
 const ACCOUNTS_VERSION: u32 = 1;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("stockage en lecture seule pour ne rien écraser : {0}")]
+    #[error("storage is read-only so that nothing gets overwritten: {0}")]
     ReadOnly(String),
-    #[error("compte introuvable")]
+    #[error("account not found")]
     NotFound,
-    #[error("aucun cookie enregistré pour ce compte")]
+    #[error("no cookie stored for this account")]
     MissingCookie,
     #[error(transparent)]
     Alias(#[from] AliasTooLong),
     #[error(
-        "vault.dat ne peut pas être déchiffré par cet utilisateur Windows (erreur {0:#010x}) : il a peut-être été copié depuis un autre compte ou un autre PC"
+        "vault.dat cannot be decrypted by this Windows user (error {0:#010x}): it may have been copied from another account or another PC"
     )]
     Decrypt(i32),
-    #[error("chiffrement DPAPI impossible (erreur {0:#010x})")]
+    #[error("DPAPI encryption failed (error {0:#010x})")]
     Encrypt(i32),
-    #[error("vault.dat : {0}")]
+    #[error("vault.dat: {0}")]
     VaultFormat(#[from] VaultFormatError),
-    #[error("accounts.json : {0}")]
+    #[error("accounts.json: {0}")]
     AccountsFormat(String),
-    #[error("{path} : {source}")]
+    #[error("{path}: {source}")]
     Io {
         path: String,
         #[source]
@@ -57,7 +60,7 @@ pub enum StoreError {
     },
 }
 
-/// État du stockage, affichable (aucun secret).
+/// Storage state, safe to display (no secret).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoreStatus {
@@ -75,15 +78,15 @@ struct AccountsFile {
 
 pub struct AccountStore {
     dir: PathBuf,
-    /// Ordre = ordre d'affichage.
+    /// Order = display order.
     accounts: Vec<Account>,
-    /// Comptes qui ont un cookie dans le coffre (les identifiants ne sont pas secrets).
+    /// Accounts that have a cookie in the vault (the ids are not secret).
     cookie_ids: HashSet<Uuid>,
     read_only_reason: Option<String>,
 }
 
 impl AccountStore {
-    /// Charge le store. N'échoue jamais : un fichier illisible met le store en lecture seule.
+    /// Loads the store. Never fails: an unreadable file puts the store in read-only mode.
     pub fn open(dir: &Path) -> Self {
         let mut read_only_reason = None;
 
@@ -111,7 +114,7 @@ impl AccountStore {
         self.accounts.iter().map(|a| self.view(a)).collect()
     }
 
-    /// Premier compte qui possède un cookie (pour les appels API nécessitant une session).
+    /// First account that owns a cookie (for API calls that need a session).
     pub fn first_account_with_cookie(&self) -> Option<Uuid> {
         self.accounts
             .iter()
@@ -139,11 +142,12 @@ impl AccountStore {
             notes: String::new(),
             color: None,
             tags: Vec::new(),
+            group: String::new(),
             created_at: now(),
         };
 
-        // Coffre d'abord : si l'écriture de accounts.json échoue ensuite, il reste au pire un
-        // cookie orphelin chiffré, supprimé à la prochaine écriture du coffre.
+        // Vault first: if writing accounts.json then fails, the worst case is an orphan encrypted
+        // cookie, which is dropped on the next vault write.
         let mut entries = self.read_vault_entries()?;
         entries.push((account.id, cookie));
         self.write_vault_entries(entries)?;
@@ -155,7 +159,7 @@ impl AccountStore {
         Ok(self.view(&account))
     }
 
-    /// Renseigne l'identité Roblox d'un compte (après validation du cookie).
+    /// Fills in an account's Roblox identity (after the cookie has been validated).
     pub fn set_identity(
         &mut self,
         id: Uuid,
@@ -178,6 +182,55 @@ impl AccountStore {
         Ok(self.view(&updated))
     }
 
+    /// Updates an account's editable metadata (never the cookie nor the Roblox identity).
+    pub fn update_meta(
+        &mut self,
+        id: Uuid,
+        alias: &str,
+        notes: &str,
+        color: Option<&str>,
+        tags: &[String],
+        group: &str,
+    ) -> Result<AccountView, StoreError> {
+        self.ensure_writable()?;
+        let position = self
+            .accounts
+            .iter()
+            .position(|a| a.id == id)
+            .ok_or(StoreError::NotFound)?;
+
+        let mut accounts = self.accounts.clone();
+        let account = &mut accounts[position];
+        account.alias = normalize_alias(alias, position + 1)?;
+        account.notes = normalize_notes(notes);
+        account.color = normalize_color(color);
+        account.tags = normalize_tags(tags);
+        account.group = normalize_group(group);
+        let updated = account.clone();
+
+        write_accounts(&self.dir, &accounts)?;
+        self.accounts = accounts;
+        Ok(self.view(&updated))
+    }
+
+    /// Reorders the accounts according to `order`. Unknown ids are ignored and accounts that are
+    /// not listed are kept at the end: the display order changes, but no account disappears.
+    pub fn reorder(&mut self, order: &[Uuid]) -> Result<(), StoreError> {
+        self.ensure_writable()?;
+        let mut remaining = self.accounts.clone();
+        let mut reordered: Vec<Account> = Vec::with_capacity(remaining.len());
+        for id in order {
+            if let Some(pos) = remaining.iter().position(|a| a.id == *id) {
+                reordered.push(remaining.remove(pos));
+            }
+        }
+        reordered.append(&mut remaining);
+
+        write_accounts(&self.dir, &reordered)?;
+        self.accounts = reordered;
+        Ok(())
+    }
+
     pub fn remove(&mut self, id: Uuid) -> Result<(), StoreError> {
         self.ensure_writable()?;
         let position = self
@@ -195,7 +248,7 @@ impl AccountStore {
         self.write_vault_entries(entries)
     }
 
-    /// Donne accès au cookie le temps de `f`, puis l'efface de la mémoire.
+    /// Gives access to the cookie for the duration of `f`, then wipes it from memory.
     pub fn with_cookie<R>(
         &self,
         id: Uuid,
@@ -226,7 +279,7 @@ impl AccountStore {
         }
     }
 
-    /// Entrées du coffre, sans les cookies orphelins (compte supprimé ou jamais enregistré).
+    /// Vault entries, minus the orphan cookies (account deleted, or never recorded).
     fn read_vault_entries(&self) -> Result<Vec<(Uuid, RobloxCookie)>, StoreError> {
         let mut entries = read_vault(&self.dir)?;
         entries.retain(|(id, _)| self.accounts.iter().any(|a| a.id == *id));
@@ -254,7 +307,7 @@ fn read_accounts(dir: &Path) -> Result<Vec<Account>, StoreError> {
         serde_json::from_slice(&bytes).map_err(|e| StoreError::AccountsFormat(e.to_string()))?;
     if file.version != ACCOUNTS_VERSION {
         return Err(StoreError::AccountsFormat(format!(
-            "version {} inconnue",
+            "unknown version {}",
             file.version
         )));
     }
@@ -298,7 +351,7 @@ fn write_vault(dir: &Path, entries: &[(Uuid, RobloxCookie)]) -> Result<(), Store
     write_atomic(&path, &encrypted)
 }
 
-/// Écrit dans un fichier temporaire puis le renomme : un fichier n'est jamais à moitié écrit.
+/// Writes to a temporary file then renames it: a file is never left half-written.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     let dir = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(dir).map_err(|e| io_error(dir, e))?;
@@ -308,7 +361,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        // Sous Windows, `rename` remplace le fichier existant (MoveFileEx avec REPLACE_EXISTING).
+        // On Windows, `rename` replaces the existing file (MoveFileEx with REPLACE_EXISTING).
         fs::rename(&tmp, path)
     })();
     if result.is_err() {
@@ -335,7 +388,7 @@ fn now() -> u64 {
 mod tests {
     use super::*;
 
-    /// Dossier temporaire supprimé à la fin du test.
+    /// Temporary directory, removed when the test ends.
     struct TempDir(PathBuf);
 
     impl TempDir {
@@ -376,9 +429,9 @@ mod tests {
     fn add_then_reopen_keeps_accounts_and_cookies() {
         let dir = TempDir::new();
         let mut store = AccountStore::open(&dir.0);
-        let a = store.add("Testeur", cookie(1)).unwrap();
+        let a = store.add("Tester", cookie(1)).unwrap();
         let b = store.add("", cookie(2)).unwrap();
-        assert_eq!(b.account.alias, "Compte 2");
+        assert_eq!(b.account.alias, "Account 2");
 
         let reopened = AccountStore::open(&dir.0);
         let list = reopened.list();
@@ -409,12 +462,12 @@ mod tests {
         let vault = fs::read(dir.0.join(VAULT_FILE)).unwrap();
         assert!(!contains(&accounts, MARKER));
         assert!(!contains(&vault, MARKER));
-        // Pas de fichier temporaire oublié.
+        // No leftover temporary file.
         let names: Vec<String> = fs::read_dir(&dir.0)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names.len(), 2, "fichiers : {names:?}");
+        assert_eq!(names.len(), 2, "files: {names:?}");
     }
 
     #[test]
@@ -433,7 +486,6 @@ mod tests {
             Err(StoreError::NotFound)
         ));
 
-        // Plus aucun cookie : le coffre disparaît du disque.
         store.remove(b.account.id).unwrap();
         assert!(!dir.0.join(VAULT_FILE).exists());
         assert!(matches!(
@@ -445,25 +497,25 @@ mod tests {
     #[test]
     fn unreadable_vault_makes_the_store_read_only_and_is_not_overwritten() {
         let dir = TempDir::new();
-        fs::write(dir.0.join(VAULT_FILE), b"pas un blob DPAPI").unwrap();
+        fs::write(dir.0.join(VAULT_FILE), b"not a DPAPI blob").unwrap();
 
         let mut store = AccountStore::open(&dir.0);
         let reason = store.status().read_only_reason.unwrap();
-        assert!(reason.contains("déchiffré"));
+        assert!(reason.contains("decrypted"));
         assert!(matches!(
             store.add("A", cookie(1)),
             Err(StoreError::ReadOnly(_))
         ));
         assert_eq!(
             fs::read(dir.0.join(VAULT_FILE)).unwrap(),
-            b"pas un blob DPAPI"
+            b"not a DPAPI blob"
         );
     }
 
     #[test]
     fn unreadable_accounts_file_makes_the_store_read_only() {
         let dir = TempDir::new();
-        fs::write(dir.0.join(ACCOUNTS_FILE), b"{ pas du json").unwrap();
+        fs::write(dir.0.join(ACCOUNTS_FILE), b"{ not json").unwrap();
         let mut store = AccountStore::open(&dir.0);
         assert!(store.status().read_only_reason.is_some());
         assert!(matches!(
@@ -475,7 +527,7 @@ mod tests {
     #[test]
     fn orphan_cookies_are_dropped_on_next_write() {
         let dir = TempDir::new();
-        // Cookie sans compte, comme après une écriture de accounts.json interrompue.
+        // A cookie with no account, as after an interrupted accounts.json write.
         write_vault(&dir.0, &[(Uuid::new_v4(), cookie(9))]).unwrap();
 
         let mut store = AccountStore::open(&dir.0);
@@ -503,13 +555,64 @@ mod tests {
     }
 
     #[test]
+    fn update_meta_changes_metadata_but_not_identity_or_cookie() {
+        let dir = TempDir::new();
+        let mut store = AccountStore::open(&dir.0);
+        let a = store.add("A", cookie(1)).unwrap();
+
+        let updated = store
+            .update_meta(
+                a.account.id,
+                "My alt",
+                "private note",
+                Some("blue"),
+                &["pvp".into(), "pvp".into(), "".into()],
+                "Alts",
+            )
+            .unwrap();
+        assert_eq!(updated.account.alias, "My alt");
+        assert_eq!(updated.account.notes, "private note");
+        assert_eq!(updated.account.color.as_deref(), Some("blue"));
+        assert_eq!(updated.account.tags, vec!["pvp".to_string()]);
+        assert_eq!(updated.account.group, "Alts");
+
+        let reopened = AccountStore::open(&dir.0);
+        assert_eq!(reopened.list()[0].account.alias, "My alt");
+        assert_eq!(
+            reopened
+                .with_cookie(a.account.id, |c| c.expose().to_string())
+                .unwrap(),
+            cookie(1).expose()
+        );
+    }
+
+    #[test]
+    fn reorder_changes_order_without_losing_accounts() {
+        let dir = TempDir::new();
+        let mut store = AccountStore::open(&dir.0);
+        let a = store.add("A", cookie(1)).unwrap();
+        let b = store.add("B", cookie(2)).unwrap();
+        let c = store.add("C", cookie(3)).unwrap();
+
+        // Only C then A are listed: B (not listed) must remain, at the end.
+        store.reorder(&[c.account.id, a.account.id]).unwrap();
+
+        let ids: Vec<_> = AccountStore::open(&dir.0)
+            .list()
+            .into_iter()
+            .map(|v| v.account.id)
+            .collect();
+        assert_eq!(ids, vec![c.account.id, a.account.id, b.account.id]);
+    }
+
+    #[test]
     fn accounts_json_is_readable_and_versioned() {
         let dir = TempDir::new();
         let mut store = AccountStore::open(&dir.0);
-        store.add("Testeur", cookie(1)).unwrap();
+        store.add("Tester", cookie(1)).unwrap();
         let json: serde_json::Value =
             serde_json::from_slice(&fs::read(dir.0.join(ACCOUNTS_FILE)).unwrap()).unwrap();
         assert_eq!(json["version"], 1);
-        assert_eq!(json["accounts"][0]["alias"], "Testeur");
+        assert_eq!(json["accounts"][0]["alias"], "Tester");
     }
 }

@@ -1,44 +1,47 @@
-//! **Le seul endroit du code qui contient des URLs Roblox.**
+//! **The only place in the code that holds Roblox URLs.**
 //!
-//! Tout est en fonctions pures et testées : la construction de l'URL PlaceLauncher et de l'URI
-//! `roblox-player:` ne fait aucune requête réseau et ne touche à aucun secret. Ces formats
-//! évoluent côté Roblox ; les regrouper ici permet de les corriger à un seul endroit.
+//! Everything here is pure and tested: building the PlaceLauncher URL and the `roblox-player:`
+//! URI makes no network request and touches no secret. These formats change on Roblox's side;
+//! keeping them together means they can be fixed in one place.
 
 use serde::{Deserialize, Serialize};
 
-/// Hôtes autorisés pour toute requête sortante (voir `roblox/http.rs`).
+/// Hosts allowed for any outgoing request (see `roblox/http.rs`).
 pub const ALLOWED_HOST_SUFFIXES: &[&str] = &[".roblox.com", ".rbxcdn.com"];
 pub const ALLOWED_HOSTS_EXACT: &[&str] = &["roblox.com", "rbxcdn.com"];
 
 pub const CLIENT_ASSERTION_URL: &str = "https://auth.roblox.com/v1/client-assertion";
-// Barre finale : c'est le chemin exact servi par Roblox (évite une redirection 308 sur le POST).
+// Trailing slash: that is the exact path Roblox serves (it avoids a 308 redirect on the POST).
 pub const AUTH_TICKET_URL: &str = "https://auth.roblox.com/v1/authentication-ticket/";
 pub const AUTHENTICATED_USER_URL: &str = "https://users.roblox.com/v1/users/authenticated";
 pub const RESOLVE_SHARE_LINK_URL: &str = "https://apis.roblox.com/sharelinks/v1/resolve-link";
+/// Current Windows client version, the one every client compares its own version to at startup.
+pub const CLIENT_VERSION_URL: &str =
+    "https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer";
 const PLACE_LAUNCHER_URL: &str = "https://www.roblox.com/Game/PlaceLauncher.ashx";
 
-/// `GET games.roblox.com/v1/games?universeIds=<id>` → nom du jeu, rootPlaceId.
+/// `GET games.roblox.com/v1/games?universeIds=<id>` -> game name, rootPlaceId.
 pub fn games_by_universe_url(universe_id: u64) -> String {
     format!("https://games.roblox.com/v1/games?universeIds={universe_id}")
 }
 
-/// `GET apis.roblox.com/universes/v1/places/<placeId>/universe` → universeId d'un placeId.
+/// `GET apis.roblox.com/universes/v1/places/<placeId>/universe` -> universeId of a placeId.
 pub fn universe_from_place_url(place_id: u64) -> String {
     format!("https://apis.roblox.com/universes/v1/places/{place_id}/universe")
 }
 
-/// Ce dans quoi un compte va être lancé. Sérialisable : calculé par `link_resolve`, renvoyé au
-/// frontend pour affichage, puis repassé tel quel à `launch`. Ne contient aucun secret.
+/// What an account is going to be launched into. Serializable: computed by `link_resolve`,
+/// returned to the frontend for display, then passed back as-is to `launch`. Holds no secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum JoinTarget {
-    /// Serveur public au hasard.
+    /// A random public server.
     PublicRandom { place_id: u64 },
-    /// Serveur précis (JobId / DataModel.JobId).
+    /// A specific server (JobId / DataModel.JobId).
     SpecificServer { place_id: u64, job_id: String },
-    /// Serveur privé, via son code de lien.
+    /// A private server, through its link code.
     PrivateServer { place_id: u64, link_code: String },
-    /// Rejoindre un joueur.
+    /// Join a player.
     FollowUser { user_id: u64 },
 }
 
@@ -52,18 +55,18 @@ impl JoinTarget {
         }
     }
 
-    /// Libellé court pour l'interface.
+    /// Short label for the UI.
     pub fn server_type(&self) -> &'static str {
         match self {
-            JoinTarget::PublicRandom { .. } => "Serveur public (au hasard)",
-            JoinTarget::SpecificServer { .. } => "Serveur précis (JobId)",
-            JoinTarget::PrivateServer { .. } => "Serveur privé",
-            JoinTarget::FollowUser { .. } => "Rejoindre un joueur",
+            JoinTarget::PublicRandom { .. } => "Public server (random)",
+            JoinTarget::SpecificServer { .. } => "Specific server (JobId)",
+            JoinTarget::PrivateServer { .. } => "Private server",
+            JoinTarget::FollowUser { .. } => "Join a player",
         }
     }
 }
 
-/// URL PlaceLauncher à placer (encodée) dans l'URI `roblox-player:`.
+/// The PlaceLauncher URL to embed (encoded) in the `roblox-player:` URI.
 pub fn place_launcher_url(target: &JoinTarget, browser_tracker_id: u64) -> String {
     let base = PLACE_LAUNCHER_URL;
     match target {
@@ -89,8 +92,8 @@ pub fn place_launcher_url(target: &JoinTarget, browser_tracker_id: u64) -> Strin
     }
 }
 
-/// URI `roblox-player:` passée au client. `ticket` est un secret (jeton de connexion à usage
-/// unique) : ne jamais journaliser la chaîne renvoyée en entier.
+/// The `roblox-player:` URI passed to the client. `ticket` is a secret (a single-use login
+/// token): never log the whole returned string.
 pub fn player_uri(
     ticket: &str,
     launcher_url: &str,
@@ -106,7 +109,7 @@ pub fn player_uri(
     )
 }
 
-/// Encode tout sauf les caractères non réservés (RFC 3986), comme `encodeURIComponent`.
+/// Encodes everything but the unreserved characters (RFC 3986), like `encodeURIComponent`.
 fn percent_encode_all(input: &str) -> String {
     let mut out = String::with_capacity(input.len() * 3);
     for &byte in input.as_bytes() {
@@ -120,7 +123,7 @@ fn percent_encode_all(input: &str) -> String {
     out
 }
 
-/// Hôte autorisé pour une requête sortante ? (insensible à la casse)
+/// Is this host allowed for an outgoing request? (case-insensitive)
 pub fn is_allowed_host(host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     ALLOWED_HOSTS_EXACT.contains(&host.as_str())
@@ -142,9 +145,9 @@ mod tests {
             "t0.rbxcdn.com",
             "roblox.com",
             "AUTH.ROBLOX.COM",
-            "www.roblox.com.", // point final (FQDN)
+            "www.roblox.com.", // trailing dot (FQDN)
         ] {
-            assert!(is_allowed_host(ok), "{ok} devrait être autorisé");
+            assert!(is_allowed_host(ok), "{ok} should be allowed");
         }
         for bad in [
             "roblox.com.evil.com",
@@ -153,9 +156,9 @@ mod tests {
             "rbxcdn.com.attacker.net",
             "localhost",
             "example.com",
-            "roblox.com.br", // domaine distinct, pas un sous-domaine
+            "roblox.com.br", // a distinct domain, not a subdomain
         ] {
-            assert!(!is_allowed_host(bad), "{bad} ne devrait pas être autorisé");
+            assert!(!is_allowed_host(bad), "{bad} should not be allowed");
         }
     }
 
@@ -205,7 +208,7 @@ mod tests {
         let launcher = place_launcher_url(&JoinTarget::PublicRandom { place_id: 123 }, 42);
         let uri = player_uri("TICKET-VALUE", &launcher, 42, 1700000000000, "en_us");
         assert!(uri.starts_with("roblox-player:1+launchmode:play+gameinfo:TICKET-VALUE+"));
-        // L'URL imbriquée est encodée : plus de "://" ni de "&" bruts.
+        // The nested URL is encoded: no raw "://" nor "&" left.
         assert!(uri.contains("placelauncherurl:https%3A%2F%2Fwww.roblox.com"));
         assert!(!uri.contains("PlaceLauncher.ashx?"));
         assert!(uri.contains("robloxLocale:en_us"));

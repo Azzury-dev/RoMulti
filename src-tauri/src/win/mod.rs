@@ -1,18 +1,20 @@
-//! Tout le code spécifique à Windows (et tout le code `unsafe`) vit ici.
+//! All the Windows-specific code (and all the `unsafe` code) lives here.
 
 pub mod dpapi;
 pub mod process;
 pub mod registry;
 pub mod singleton;
+pub mod version;
+pub mod window;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 
-/// Handle fermé automatiquement à la fin du scope.
+/// A handle closed automatically at the end of the scope.
 struct OwnedHandle(HANDLE);
 
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
-        // SAFETY : le handle a été obtenu par un appel Win32 réussi et n'est fermé qu'ici.
+        // SAFETY: the handle came from a successful Win32 call and is only closed here.
         unsafe {
             let _ = CloseHandle(self.0);
         }

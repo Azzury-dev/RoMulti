@@ -1,7 +1,7 @@
-//! Analyse du champ « Coller un lien ». Fonction pure et testée : elle ne fait aucune requête.
+//! Parsing of the "Paste a link" field. A pure, tested function: it makes no request.
 //!
-//! Certains liens (partage `share?code=`) ne contiennent pas directement le placeId : ils sont
-//! reconnus ici comme `ShareCode`, puis résolus par le réseau dans `roblox/api.rs`.
+//! Some links (share links, `share?code=`) do not carry the placeId directly: they are recognized
+//! here as `ShareCode`, then resolved over the network in `roblox/api.rs`.
 
 use url::Url;
 
@@ -9,21 +9,21 @@ use crate::roblox::endpoints::JoinTarget;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParsedLink {
-    /// Prêt à lancer.
+    /// Ready to launch.
     Target(JoinTarget),
-    /// Lien de partage à résoudre via l'API sharelinks pour obtenir placeId + linkCode.
+    /// Share link to resolve through the sharelinks API to get placeId + linkCode.
     ShareCode(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
-    #[error("le champ est vide")]
+    #[error("the field is empty")]
     Empty,
-    #[error("lien non reconnu : collez un lien roblox.com, un placeId, ou un lien de partage")]
+    #[error("link not recognized: paste a roblox.com link, a placeId, or a share link")]
     Unrecognized,
-    #[error("ce lien ne contient pas d'identifiant de jeu (placeId)")]
+    #[error("this link carries no game id (placeId)")]
     NoPlaceId,
-    #[error("ce lien pointe vers un autre domaine que roblox.com")]
+    #[error("this link points to a domain other than roblox.com")]
     WrongDomain,
 }
 
@@ -41,12 +41,10 @@ pub fn parse(input: &str) -> Result<ParsedLink, ParseError> {
         return parse_web_url(input);
     }
 
-    // placeId seul.
     if let Ok(place_id) = input.parse::<u64>() {
         return Ok(ParsedLink::Target(JoinTarget::PublicRandom { place_id }));
     }
 
-    // placeId + JobId (séparés par une espace ou une virgule).
     let tokens: Vec<&str> = input
         .split([' ', ',', '\t'])
         .filter(|t| !t.is_empty())
@@ -72,7 +70,7 @@ fn parse_web_url(input: &str) -> Result<ParsedLink, ParseError> {
 
     let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
 
-    // Lien de partage : /share?code=...&type=Server
+    // Share link: /share?code=...&type=Server
     if segments.first() == Some(&"share")
         && let Some(code) = query(&url, "code")
     {
@@ -84,14 +82,14 @@ fn parse_web_url(input: &str) -> Result<ParsedLink, ParseError> {
         }
     }
 
-    // Lien de jeu : /games/<placeId>/...
+    // Game link: /games/<placeId>/...
     if let Some(place_id) = segments
         .iter()
         .position(|&s| s == "games")
         .and_then(|i| segments.get(i + 1))
         .and_then(|s| s.parse::<u64>().ok())
     {
-        // Ancien format de serveur privé.
+        // Old private-server format.
         if let Some(link_code) = query(&url, "privateServerLinkCode") {
             return Ok(ParsedLink::Target(JoinTarget::PrivateServer {
                 place_id,
@@ -110,9 +108,9 @@ fn parse_web_url(input: &str) -> Result<ParsedLink, ParseError> {
     Err(ParseError::NoPlaceId)
 }
 
-/// `roblox://...` ou `roblox-player:...`. On lit les paires `clé=valeur` après le schéma.
+/// `roblox://...` or `roblox-player:...`. We read the `key=value` pairs after the scheme.
 fn parse_deeplink(input: &str) -> Result<ParsedLink, ParseError> {
-    // Lien de partage en deeplink : roblox://navigation/share_links?code=X&type=Server
+    // Share link as a deeplink: roblox://navigation/share_links?code=X&type=Server
     if let Some(code) = deeplink_param(input, "code") {
         let is_server = deeplink_param(input, "type")
             .map(|t| t.eq_ignore_ascii_case("Server"))
@@ -152,7 +150,7 @@ fn query(url: &Url, key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Valeur d'une clé `key=value` dans la partie après `://` ou `:`, séparée par `&` ou `+`.
+/// Value of a `key=value` pair in the part after `://` or `:`, separated by `&` or `+`.
 fn deeplink_param(input: &str, key: &str) -> Option<String> {
     let body = input
         .split_once("://")
@@ -174,7 +172,7 @@ mod tests {
     fn target(input: &str) -> JoinTarget {
         match parse(input).unwrap() {
             ParsedLink::Target(t) => t,
-            other => panic!("attendu un Target, obtenu {other:?}"),
+            other => panic!("expected a Target, got {other:?}"),
         }
     }
 
@@ -214,7 +212,6 @@ mod tests {
                 place_id: 606849621
             }
         );
-        // Avec paramètres additionnels.
         assert_eq!(
             target("https://www.roblox.com/games/606849621/Jailbreak?foo=bar#anchor"),
             JoinTarget::PublicRandom {
@@ -253,7 +250,6 @@ mod tests {
             parse("https://www.roblox.com/share?code=abcdef123&type=Server").unwrap(),
             ParsedLink::ShareCode("abcdef123".into())
         );
-        // Sans type explicite : on suppose un serveur.
         assert_eq!(
             parse("https://www.roblox.com/share?code=abcdef123").unwrap(),
             ParsedLink::ShareCode("abcdef123".into())
@@ -296,7 +292,7 @@ mod tests {
             parse("https://www.roblox.com/users/1/profile").unwrap_err(),
             ParseError::NoPlaceId
         );
-        assert_eq!(parse("bonjour").unwrap_err(), ParseError::Unrecognized);
+        assert_eq!(parse("hello").unwrap_err(), ParseError::Unrecognized);
     }
 
     #[test]

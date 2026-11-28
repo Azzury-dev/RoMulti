@@ -1,5 +1,5 @@
-//! État du multi-instance : objets nommés détenus, clients Roblox déjà ouverts, démarrage
-//! automatique de Roblox, et messages à afficher à l'utilisateur.
+//! Multi-instance state: named objects held, Roblox clients already open, Roblox autostart, and
+//! the messages to show the user.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -21,10 +21,10 @@ pub const STATUS_EVENT: &str = "multi-status";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LaunchMode {
-    /// Lancé avec `--launch-to-tray` (démarrage automatique, zone de notification).
+    /// Started with `--launch-to-tray` (autostart, notification area).
     Tray,
     Normal,
-    /// Ligne de commande illisible.
+    /// Command line unreadable.
     Unknown,
 }
 
@@ -55,7 +55,7 @@ pub struct Notice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MultiStatus {
-    /// Vrai si tous les objets nommés sont détenus par RoMulti.
+    /// True when every named object is held by RoMulti.
     pub active: bool,
     pub objects: Vec<ObjectReport>,
     pub roblox_processes: Vec<RobloxProcess>,
@@ -66,14 +66,14 @@ pub struct MultiStatus {
 pub struct MultiInstance {
     holder: SingletonHolder,
     objects: Vec<SingletonObject>,
-    /// Problème de réglages à signaler (settings.json illisible).
+    /// Settings problem to report (settings.json unreadable).
     settings_error: Option<String>,
     inner: Mutex<Inner>,
 }
 
 struct Inner {
     reports: Vec<ObjectReport>,
-    /// Mode de lancement par PID : la ligne de commande d'un process ne change pas.
+    /// Launch mode per PID: a process's command line never changes.
     launch_modes: HashMap<u32, LaunchMode>,
 }
 
@@ -94,10 +94,10 @@ impl MultiInstance {
         }
     }
 
-    /// Recalcule l'état et tente de prendre les objets s'ils ne sont pas détenus.
+    /// Recomputes the state and tries to claim the objects when they are not held.
     ///
-    /// Sans `force`, aucune tentative n'est faite tant qu'un client Roblox tourne : elle
-    /// échouerait de toute façon, et on évite ainsi d'ouvrir des handles vers ses objets.
+    /// Without `force`, no attempt is made while a Roblox client is running: it would fail anyway,
+    /// and this avoids opening handles to its objects.
     pub fn refresh(&self, force: bool) -> MultiStatus {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -135,8 +135,8 @@ impl MultiInstance {
     }
 }
 
-/// Surveille l'état en arrière-plan : reprend les objets dès que Roblox est fermé, et prévient
-/// le frontend à chaque changement.
+/// Watches the state in the background: reclaims the objects as soon as Roblox is closed, and
+/// notifies the frontend on every change.
 pub fn spawn_monitor(app: AppHandle, multi: Arc<MultiInstance>) {
     thread::Builder::new()
         .name("multi-monitor".into())
@@ -151,7 +151,7 @@ pub fn spawn_monitor(app: AppHandle, multi: Arc<MultiInstance>) {
                 thread::sleep(MONITOR_INTERVAL);
             }
         })
-        .expect("impossible de démarrer le thread multi-monitor");
+        .expect("could not start the multi-monitor thread");
 }
 
 fn launch_mode(pid: u32) -> LaunchMode {
@@ -166,9 +166,9 @@ fn all_held(reports: &[ObjectReport]) -> bool {
     !reports.is_empty() && reports.iter().all(|r| r.state == ObjectState::Held)
 }
 
-const RETRY_HINT: &str = "RoMulti réessaie automatiquement dès que Roblox est fermé.";
+const RETRY_HINT: &str = "RoMulti retries automatically as soon as Roblox is closed.";
 
-/// Messages destinés à l'utilisateur. Fonction pure, testée ci-dessous.
+/// Messages meant for the user. A pure function, tested below.
 pub fn build_notices(
     active: bool,
     reports: &[ObjectReport],
@@ -180,9 +180,9 @@ pub fn build_notices(
     if active {
         notices.push(Notice {
             level: NoticeLevel::Ok,
-            title: "Multi-instance actif".into(),
-            detail: "Vous pouvez ouvrir plusieurs clients Roblox. Laissez RoMulti ouvert : le \
-                     fermer libère les verrous, et le prochain client lancé fermerait les autres."
+            title: "Multi-instance active".into(),
+            detail: "You can open several Roblox clients. Leave RoMulti running: closing it \
+                     releases the locks, and the next client launched would close the others."
                 .into(),
             steps: Vec::new(),
         });
@@ -193,19 +193,19 @@ pub fn build_notices(
         if !tray.is_empty() {
             notices.push(Notice {
                 level: NoticeLevel::Warn,
-                title: "Roblox tourne en arrière-plan".into(),
+                title: "Roblox is running in the background".into(),
                 detail: format!(
-                    "Roblox a été lancé en arrière-plan avec --launch-to-tray (PID {tray}). \
-                     Ce process détient déjà les verrous de Roblox, RoMulti ne peut pas les prendre. \
-                     Roblox se relance ainsi au démarrage de Windows, mais aussi à la fermeture \
-                     d'une partie : gardez RoMulti ouvert pendant vos sessions de test."
+                    "Roblox was started in the background with --launch-to-tray (PID {tray}). \
+                     That process already holds the Roblox locks, so RoMulti cannot claim them. \
+                     Roblox restarts this way at Windows startup, but also when you leave a game: \
+                     keep RoMulti running during your test sessions."
                 ),
                 steps: vec![
-                    "Dans la zone de notification (en bas à droite, cliquez sur la flèche ^ si \
-                     besoin), faites un clic droit sur l'icône Roblox, puis Quitter."
+                    "In the notification area (bottom right; click the ^ arrow if needed), \
+                     right-click the Roblox icon, then Quit."
                         .into(),
-                    "Si l'icône n'apparaît pas : Gestionnaire des tâches (Ctrl+Maj+Échap) › \
-                     Processus › Roblox › Fin de tâche."
+                    "If the icon is not there: Task Manager (Ctrl+Shift+Esc) > Processes > \
+                     Roblox > End task."
                         .into(),
                     RETRY_HINT.into(),
                 ],
@@ -215,13 +215,12 @@ pub fn build_notices(
         if !open.is_empty() {
             notices.push(Notice {
                 level: NoticeLevel::Warn,
-                title: "Un client Roblox est déjà ouvert".into(),
+                title: "A Roblox client is already open".into(),
                 detail: format!(
-                    "Roblox a été ouvert avant RoMulti (PID {open}) et détient déjà ses verrous."
+                    "Roblox was opened before RoMulti (PID {open}) and already holds its locks."
                 ),
                 steps: vec![
-                    "Fermez toutes les fenêtres Roblox, y compris l'écran d'accueil de l'app."
-                        .into(),
+                    "Close every Roblox window, including the app's home screen.".into(),
                     RETRY_HINT.into(),
                 ],
             });
@@ -236,26 +235,22 @@ pub fn build_notices(
         if processes.is_empty() && blocked {
             let codes: Vec<String> = reports
                 .iter()
-                .filter_map(|r| {
-                    r.error_code
-                        .map(|c| format!("{} : erreur Windows {c}", r.name))
-                })
+                .filter_map(|r| r.error_code.map(|c| format!("{}: Windows error {c}", r.name)))
                 .collect();
-            let mut detail = "Aucun client Roblox n'est ouvert, mais un autre programme détient \
-                              déjà ces noms : une autre fenêtre RoMulti ou un autre outil \
-                              multi-instance (Bloxstrap, MultiBloxy, Roblox Account Manager…)."
+            let mut detail = "No Roblox client is open, but another program already holds these \
+                              names: another RoMulti window, or another multi-instance tool \
+                              (Bloxstrap, MultiBloxy, Roblox Account Manager, and so on)."
                 .to_string();
             if !codes.is_empty() {
                 detail = format!("{detail} {}", codes.join(", "));
             }
             notices.push(Notice {
                 level: NoticeLevel::Error,
-                title: "Impossible de prendre les verrous".into(),
+                title: "Could not claim the locks".into(),
                 detail,
                 steps: vec![
-                    "Fermez les autres outils multi-instance et les autres fenêtres RoMulti."
-                        .into(),
-                    "Puis cliquez sur Réessayer.".into(),
+                    "Close the other multi-instance tools and the other RoMulti windows.".into(),
+                    "Then click Retry.".into(),
                 ],
             });
         }
@@ -264,19 +259,18 @@ pub fn build_notices(
     for entry in autostart.iter().filter(|e| e.enabled) {
         notices.push(Notice {
             level: NoticeLevel::Warn,
-            title: "Roblox démarre avec Windows".into(),
+            title: "Roblox starts with Windows".into(),
             detail: format!(
-                "L'entrée de démarrage « {} » ({}) relance Roblox en arrière-plan à chaque \
-                 ouverture de session : il reprend alors ses verrous avant que RoMulti ne démarre. \
-                 RoMulti ne modifie pas le registre, c'est à vous de la désactiver.",
+                "The startup entry \"{}\" ({}) restarts Roblox in the background on every \
+                 sign-in: it then takes its locks back before RoMulti starts. RoMulti does not \
+                 modify the registry, so disabling it is up to you.",
                 entry.name, entry.location
             ),
             steps: vec![
-                "Ouvrez le Gestionnaire des tâches (Ctrl+Maj+Échap).".into(),
-                "Allez dans « Applications de démarrage ».".into(),
-                "Sélectionnez la ligne Roblox, puis cliquez sur « Désactiver ».".into(),
-                "Autre chemin : Paramètres › Applications › Démarrage, puis désactivez Roblox."
-                    .into(),
+                "Open Task Manager (Ctrl+Shift+Esc).".into(),
+                "Go to \"Startup apps\".".into(),
+                "Select the Roblox row, then click \"Disable\".".into(),
+                "Alternative: Settings > Apps > Startup, then turn Roblox off.".into(),
             ],
         });
     }
@@ -287,9 +281,9 @@ pub fn build_notices(
 fn settings_notice(error: &str) -> Notice {
     Notice {
         level: NoticeLevel::Error,
-        title: "settings.json illisible".into(),
-        detail: format!("Les valeurs par défaut sont utilisées. Détail : {error}"),
-        steps: vec!["Corrigez ou supprimez le fichier, puis relancez RoMulti.".into()],
+        title: "settings.json is unreadable".into(),
+        detail: format!("The default values are being used. Detail: {error}"),
+        steps: vec!["Fix or delete the file, then restart RoMulti.".into()],
     }
 }
 
@@ -339,7 +333,7 @@ mod tests {
         let n = build_notices(true, &reports(ObjectState::Held), &[], &[]);
         assert_eq!(
             levels_and_titles(&n),
-            [(NoticeLevel::Ok, "Multi-instance actif")]
+            [(NoticeLevel::Ok, "Multi-instance active")]
         );
     }
 
@@ -364,10 +358,10 @@ mod tests {
         );
         assert_eq!(
             levels_and_titles(&n),
-            [(NoticeLevel::Warn, "Roblox tourne en arrière-plan")]
+            [(NoticeLevel::Warn, "Roblox is running in the background")]
         );
         assert!(n[0].detail.contains("63164"));
-        assert!(n[0].steps.iter().any(|s| s.contains("Quitter")));
+        assert!(n[0].steps.iter().any(|s| s.contains("Quit")));
     }
 
     #[test]
@@ -379,7 +373,7 @@ mod tests {
         let n = build_notices(false, &reports(ObjectState::Pending), &procs, &[]);
         assert_eq!(
             levels_and_titles(&n),
-            [(NoticeLevel::Warn, "Un client Roblox est déjà ouvert")]
+            [(NoticeLevel::Warn, "A Roblox client is already open")]
         );
         assert!(n[0].detail.contains("1, 2"));
     }
@@ -392,9 +386,9 @@ mod tests {
         let n = build_notices(false, &r, &[], &[]);
         assert_eq!(
             levels_and_titles(&n),
-            [(NoticeLevel::Error, "Impossible de prendre les verrous")]
+            [(NoticeLevel::Error, "Could not claim the locks")]
         );
-        assert!(n[0].detail.contains("erreur Windows 5"));
+        assert!(n[0].detail.contains("Windows error 5"));
     }
 
     #[test]
@@ -403,16 +397,12 @@ mod tests {
         assert_eq!(
             levels_and_titles(&n),
             [
-                (NoticeLevel::Ok, "Multi-instance actif"),
-                (NoticeLevel::Warn, "Roblox démarre avec Windows"),
+                (NoticeLevel::Ok, "Multi-instance active"),
+                (NoticeLevel::Warn, "Roblox starts with Windows"),
             ]
         );
         assert!(n[1].detail.contains("RobloxPlayerBeta"));
-        assert!(
-            n[1].steps
-                .iter()
-                .any(|s| s.contains("Applications de démarrage"))
-        );
+        assert!(n[1].steps.iter().any(|s| s.contains("Startup apps")));
     }
 
     #[test]
@@ -423,7 +413,7 @@ mod tests {
 
     #[test]
     fn typical_first_launch_on_a_machine_with_roblox_autostart() {
-        // Cas réel observé : Roblox démarré par la clé Run, en arrière-plan.
+        // Real case observed: Roblox started by the Run key, in the background.
         let n = build_notices(
             false,
             &reports(ObjectState::Pending),
@@ -433,8 +423,8 @@ mod tests {
         assert_eq!(
             levels_and_titles(&n),
             [
-                (NoticeLevel::Warn, "Roblox tourne en arrière-plan"),
-                (NoticeLevel::Warn, "Roblox démarre avec Windows"),
+                (NoticeLevel::Warn, "Roblox is running in the background"),
+                (NoticeLevel::Warn, "Roblox starts with Windows"),
             ]
         );
     }
@@ -459,8 +449,8 @@ mod tests {
         assert_eq!(json["robloxProcesses"][0]["launchMode"], "tray");
     }
 
-    /// Chemin complet (refresh → thread propriétaire → Win32) avec des noms de test, pour ne
-    /// jamais toucher aux objets de Roblox. `force` : indépendant des clients ouverts sur la machine.
+    /// The full path (refresh -> owner thread -> Win32) with test names, so Roblox's own objects
+    /// are never touched. `force`: independent of the clients open on the machine.
     #[test]
     fn refresh_claims_test_objects_and_a_second_instance_is_blocked() {
         let suffix = format!(
@@ -500,9 +490,9 @@ mod tests {
 
     #[test]
     fn settings_error_is_shown_first() {
-        let multi = MultiInstance::new(Vec::new(), Some("settings.json : ligne 3".into()));
+        let multi = MultiInstance::new(Vec::new(), Some("settings.json: line 3".into()));
         let status = multi.refresh(false);
-        assert_eq!(status.notices[0].title, "settings.json illisible");
-        assert!(status.notices[0].detail.contains("ligne 3"));
+        assert_eq!(status.notices[0].title, "settings.json is unreadable");
+        assert!(status.notices[0].detail.contains("line 3"));
     }
 }

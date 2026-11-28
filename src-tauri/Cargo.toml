@@ -1,7 +1,7 @@
 [package]
 name = "romulti"
 version = "0.1.0"
-description = "Launcher multi-instance Roblox open source pour tester ses propres jeux"
+description = "Open-source multi-instance Roblox launcher for testing your own games"
 authors = ["Azzury-dev"]
 license = "MIT"
 repository = "https://github.com/Azzury-dev/RoMulti"
@@ -16,27 +16,31 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+# Starting RoMulti again brings the existing window back instead of opening a second process.
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
 url = "2"
-# rustls uniquement (pas de TLS système) ; cookies gérés à la main (pas de cookie store).
+# rustls only (no system TLS); cookies handled by hand (no cookie store).
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "charset"] }
 tokio = { version = "1", features = ["time", "rt", "rt-multi-thread"] }
 
 [dependencies.windows]
 version = "0.62"
 features = [
-    "Wdk_System_Threading",                # NtQueryInformationProcess (ligne de commande d'un process)
+    "Wdk_System_Threading",                # NtQueryInformationProcess (a process's command line)
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Cryptography",         # DPAPI (CryptProtectData)
-    "Win32_System_Diagnostics_ToolHelp",   # liste des process
-    "Win32_System_Registry",               # lecture seule de la clé Run
-    "Win32_System_Threading",              # mutex, event, OpenProcess
+    "Win32_Storage_FileSystem",            # an exe's version (GetFileVersionInfoW)
+    "Win32_System_Diagnostics_ToolHelp",   # process listing
+    "Win32_System_Registry",               # read-only access to the Run key
+    "Win32_System_Threading",              # mutex, event, OpenProcess, efficiency mode
+    "Win32_UI_WindowsAndMessaging",        # minimize / restore a client's window
 ]
 
 [profile.release]

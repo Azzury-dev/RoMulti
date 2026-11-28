@@ -1,22 +1,39 @@
-/* Thème sombre par défaut. Aucune police externe : la CSP n'autorise que 'self'. */
+/*
+ * "Classic Windows application" theme - BLACK & RED variant.
+ * Same plain structure (menus, group boxes, tabs, status bar, Segoe UI), with a dark palette and
+ * red accents. No external fonts (CSP 'self').
+ */
 :root {
   color-scheme: dark;
 
-  --bg: #0f1115;
-  --surface: #171a21;
-  --surface-2: #1e222b;
-  --border: #2a2f3a;
-  --text: #e6e8ec;
-  --text-muted: #9aa1ad;
-  --accent: #5b8cff;
-  --ok: #3fb67a;
-  --warn: #e0a43a;
-  --danger: #e5534b;
+  --chrome: #202024;        /* menus, toolbars, status bar, headers */
+  --chrome-2: #2a2a2f;      /* inactive tabs, subtle hovers */
+  --client: #161619;        /* content area, frames */
+  --border: #3a3a40;        /* control and frame borders */
+  --border-strong: #4c4c54;
+  --divider: #2b2b31;       /* row separators */
+  --row-hover: #26191c;     /* row hover (red-tinted) */
+  --text: #ececee;
+  --text-muted: #9a9aa2;
+  --text-disabled: #5e5e66;
 
-  --radius: 8px;
-  --gap: 12px;
-  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Mono", Consolas, monospace;
+  --accent: #e23b43;        /* red: focus, active tab, default button, selection */
+  --accent-dark: #a51722;
+  --sel-bg: #3a1216;        /* list selection */
+  --sel-border: #7a2630;
+
+  --ok: #3fb66f;
+  --warn: #e0b44a;
+  --warn-bg: #2a2410;
+  --warn-border: #6a5a1e;
+  --error: #ff8a8a;
+  --error-bg: #2a1114;
+  --error-border: #7a2630;
+  --info-bg: #1d1f24;
+  --info-border: #3a3a40;
+
+  --font: "Segoe UI", Tahoma, "MS Shell Dlg 2", system-ui, sans-serif;
+  --mono: "Consolas", "Cascadia Mono", monospace;
 }
 
 *,
@@ -29,40 +46,396 @@ html,
 body {
   margin: 0;
   height: 100%;
-  background: var(--bg);
+  background: var(--client);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 12px; /* ~9 pt */
+  line-height: 1.4;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 #app {
   height: 100%;
 }
 
+/* ---- Buttons (classic, dark) ------------------------------------------- */
 button {
   font: inherit;
   color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 14px;
-  cursor: pointer;
-}
-
-button:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-button:disabled {
-  opacity: 0.5;
+  background: #2c2c31;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  padding: 3px 12px;
+  min-height: 23px;
   cursor: default;
 }
 
+button:hover:not(:disabled) {
+  background: #351f23;
+  border-color: var(--accent);
+}
+
+button:active:not(:disabled) {
+  background: #431519;
+  border-color: var(--accent-dark);
+}
+
+button:focus-visible {
+  outline: 1px dotted var(--text);
+  outline-offset: -4px;
+}
+
+button:disabled {
+  color: var(--text-disabled);
+  background: #242428;
+  border-color: var(--border);
+}
+
+/* "Default" button / primary action: filled dark red. */
+button.default {
+  background: #6f1a20;
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+button.default:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+button.default:disabled {
+  background: #2d2024;
+  color: var(--text-disabled);
+  border-color: var(--border);
+}
+
+button.small {
+  padding: 1px 8px;
+  min-height: 20px;
+}
+
+/* ---- Fields ------------------------------------------------------------- */
+input[type="text"],
+input[type="password"],
+input[type="number"],
+textarea,
+select {
+  font: inherit;
+  color: var(--text);
+  background: #0e0e11;
+  border: 1px solid var(--border-strong);
+  border-radius: 0;
+  padding: 3px 6px;
+  min-width: 0;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+input:disabled,
+textarea:disabled {
+  background: #1b1b1f;
+  color: var(--text-disabled);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #6a6a72;
+}
+
+textarea {
+  resize: vertical;
+  font-family: var(--font);
+}
+
+/* ---- Titled frame (GroupBox) ------------------------------------------- */
+.group {
+  border: 1px solid var(--border);
+  border-radius: 0;
+  margin: 0;
+  padding: 10px 12px 12px;
+  background: var(--client);
+}
+
+.group > legend {
+  padding: 0 4px;
+  margin-left: 2px;
+  font-weight: 600;
+  color: #e8e8ea;
+}
+
+/* ---- Tabs (TabControl) ------------------------------------------------- */
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 6px 0;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.tab {
+  padding: 4px 16px;
+  background: var(--chrome-2);
+  border: 1px solid var(--border-strong);
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  margin-bottom: -1px;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.tab:hover {
+  background: #312227;
+}
+
+.tab.active {
+  background: var(--client);
+  color: var(--text);
+  font-weight: 600;
+  padding-bottom: 5px;
+  border-top: 2px solid var(--accent);
+}
+
+/* ---- Lists (ListView) --------------------------------------------------- */
+.listview {
+  border: 1px solid var(--border-strong);
+  background: #0e0e11;
+  overflow: auto;
+}
+
+.lv-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-weight: 600;
+  cursor: default;
+}
+
+.lv-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--divider);
+  cursor: default;
+}
+
+.lv-item:hover {
+  background: var(--row-hover);
+}
+
+.lv-item.selected {
+  background: var(--sel-bg);
+  box-shadow: inset 0 0 0 1px var(--sel-border);
+}
+
+/* ---- Color swatches (categories, fixed palette) ------------------------ */
+.swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 2px;
+  flex: none;
+  background: transparent;
+}
+
+.swatch.none {
+  background: repeating-linear-gradient(
+    45deg,
+    #2a2a2e,
+    #2a2a2e 2px,
+    #46464c 2px,
+    #46464c 4px
+  );
+}
+.swatch.red {
+  background: #e24a4a;
+}
+.swatch.orange {
+  background: #e08a3c;
+}
+.swatch.yellow {
+  background: #e0c04a;
+}
+.swatch.green {
+  background: #4ab86a;
+}
+.swatch.teal {
+  background: #2fb0b0;
+}
+.swatch.blue {
+  background: #4a90e2;
+}
+.swatch.purple {
+  background: #a06ad0;
+}
+.swatch.pink {
+  background: #e268b0;
+}
+.swatch.gray {
+  background: #9a9aa2;
+}
+
+/* ---- Tags (small square chips) ----------------------------------------- */
+.tag {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  background: #2a2a2f;
+  color: #cfcfd4;
+  font-size: 11px;
+  line-height: 15px;
+}
+
+/* ---- Information bars (MessageBar) ------------------------------------- */
+.msgbar {
+  display: flex;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+}
+
+.msgbar.ok {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  border-left-color: var(--ok);
+}
+.msgbar.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  border-left-color: var(--warn);
+  color: #e6cf8f;
+}
+.msgbar.error {
+  background: var(--error-bg);
+  border-color: var(--error-border);
+  border-left-color: var(--accent);
+  color: #ffb0b0;
+}
+
+/* ---- Misc --------------------------------------------------------------- */
 code {
   font-family: var(--mono);
-  font-size: 0.92em;
-  background: var(--surface-2);
-  padding: 1px 5px;
-  border-radius: 4px;
+  font-size: 11px;
+  background: #26262b;
+  border: 1px solid #3a3a40;
+  padding: 0 3px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.selectable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* ---- Forms (label + field rows) ---------------------------------------- */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 10px;
+}
+
+.field > label {
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* ---- Modal dialogs ------------------------------------------------------ */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.dialog {
+  background: var(--chrome);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  min-width: 380px;
+  max-width: min(560px, 92vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 10px;
+  background: linear-gradient(var(--chrome-2), var(--chrome));
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.dialog-title button {
+  min-height: 20px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+}
+.dialog-title button:hover {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.dialog-body {
+  padding: 12px 14px;
+  overflow: auto;
+  background: var(--client);
+}
+
+.dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* Dark scrollbars. */
+::-webkit-scrollbar {
+  width: 15px;
+  height: 15px;
+}
+::-webkit-scrollbar-track {
+  background: #17171a;
+}
+::-webkit-scrollbar-thumb {
+  background: #3a3a40;
+  border: 3px solid #17171a;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #55555c;
 }

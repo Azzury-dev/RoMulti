@@ -1,5 +1,5 @@
-//! Appels API Roblox non sensibles : validation du cookie (utilisateur connecté), résolution
-//! d'un lien de partage, et nom d'un jeu (pour l'affichage avant lancement).
+//! Non-sensitive Roblox API calls: cookie validation (authenticated user), share-link
+//! resolution, and a game's name (for display before launching).
 
 use serde::Deserialize;
 
@@ -12,15 +12,16 @@ use super::http::{HttpError, RobloxClient};
 pub enum ApiError {
     #[error(transparent)]
     Http(#[from] HttpError),
-    #[error("cookie invalide ou expiré")]
+    #[error("invalid or expired cookie")]
     InvalidCookie,
-    #[error("lien de partage invalide ou expiré")]
+    #[error("invalid or expired share link")]
     InvalidShareLink,
-    #[error("jeu introuvable pour ce lien")]
+    #[error("no game found for this link")]
     GameNotFound,
 }
 
-/// Compte renvoyé par `users/authenticated`. Sert à valider un cookie et à récupérer le pseudo.
+/// The account returned by `users/authenticated`. Used to validate a cookie and read the
+/// username.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthenticatedUser {
@@ -29,7 +30,7 @@ pub struct AuthenticatedUser {
     pub display_name: String,
 }
 
-/// Valide le cookie et renvoie l'utilisateur connecté. 401 → cookie invalide.
+/// Validates the cookie and returns the signed-in user. 401 -> invalid cookie.
 pub async fn authenticated_user(
     client: &RobloxClient,
     cookie: &str,
@@ -58,7 +59,7 @@ struct PrivateServerInvite {
     link_code: Option<String>,
 }
 
-/// Résout un lien de partage `share?code=...&type=Server` en (placeId, linkCode).
+/// Resolves a `share?code=...&type=Server` link into (placeId, linkCode).
 pub async fn resolve_share_link(
     client: &RobloxClient,
     cookie: &str,
@@ -112,7 +113,7 @@ async fn root_place_id(client: &RobloxClient, universe_id: u64) -> Result<u64, A
         .ok_or(ApiError::GameNotFound)
 }
 
-/// Nom du jeu pour un placeId (affichage avant lancement). `None` si indisponible : non bloquant.
+/// The game name for a placeId (shown before launching). `None` when unavailable: not blocking.
 pub async fn game_name(client: &RobloxClient, place_id: u64) -> Option<String> {
     let universe: UniverseResponse = client
         .get_json(&universe_from_place_url(place_id), None)
@@ -129,10 +130,11 @@ pub async fn game_name(client: &RobloxClient, place_id: u64) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// Teste le vrai chemin réseau (TLS vers Roblox, liste blanche, parsing JSON) sur un jeu
-    /// public connu — aucun cookie requis. Ignoré par défaut : `cargo test -- --ignored`.
+    /// Exercises the real network path (TLS to Roblox, host allowlist, JSON parsing) against a
+    /// well-known public game - no cookie required. Ignored by default:
+    /// `cargo test -- --ignored`.
     #[test]
-    #[ignore = "réseau : nécessite une connexion à roblox.com"]
+    #[ignore = "network: requires a connection to roblox.com"]
     fn game_name_of_a_public_place() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let name = rt.block_on(async {
@@ -140,13 +142,13 @@ mod tests {
             // 606849621 = Jailbreak.
             game_name(&client, 606849621).await
         });
-        println!("nom du jeu : {name:?}");
+        println!("game name: {name:?}");
         assert!(name.is_some_and(|n| !n.is_empty()));
     }
 
-    /// Vérifie que la liste blanche bloque réellement un hôte non autorisé au niveau réseau.
+    /// Checks that the allowlist really blocks a disallowed host at the network level.
     #[test]
-    #[ignore = "réseau"]
+    #[ignore = "network"]
     fn disallowed_host_is_blocked() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let result: Result<serde_json::Value, _> = rt.block_on(async {

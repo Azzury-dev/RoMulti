@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Fenêtre principale uniquement : les commandes RoMulti et l'écoute d'événements. Aucun plugin shell/fs/http côté JS.",
+  "description": "Main window only: the RoMulti commands and event listening. No shell/fs/http plugin on the JS side.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -10,10 +10,20 @@
     "allow-multi-retry",
     "allow-accounts-list",
     "allow-account-add-cookie",
+    "allow-account-add-login",
     "allow-account-revalidate",
+    "allow-account-update",
+    "allow-accounts-reorder",
     "allow-account-remove",
     "allow-vault-status",
     "allow-link-resolve",
-    "allow-launch"
+    "allow-launch",
+    "allow-client-check",
+    "allow-instances-list",
+    "allow-instance-close",
+    "allow-instance-set-eco",
+    "allow-settings-get",
+    "allow-settings-set",
+    "allow-app-quit"
   ]
 }

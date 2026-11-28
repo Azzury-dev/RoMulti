@@ -1,102 +1,129 @@
-# Sécurité de RoMulti
+# RoMulti security
 
-Ce document décrit exactement ce que RoMulti stocke, où, et à qui il parle. Il est mis à jour à
-chaque étape du développement. S'il ne correspond pas au code, c'est un bug : signalez-le.
+This document describes exactly what RoMulti stores, where, and who it talks to. It is updated at
+every development step. If it does not match the code, that is a bug: please report it.
 
-## En bref
+## In short
 
-- Aucune télémétrie, aucune statistique d'usage, aucune mise à jour automatique.
-- Les cookies `.ROBLOSECURITY` sont chiffrés avec DPAPI. Ils ne sont jamais écrits en clair sur
-  le disque, jamais journalisés, et jamais renvoyés à l'interface.
-- RoMulti n'écrit jamais dans le registre et n'interagit pas avec la mémoire du process Roblox.
+- No telemetry, no usage statistics, no automatic updates.
+- `.ROBLOSECURITY` cookies are encrypted with DPAPI. They are never written to disk in the clear,
+  never logged, and never sent back to the UI.
+- RoMulti never writes to the registry and never interacts with the Roblox process's memory.
 
-## Ce que RoMulti stocke, et où
+## What RoMulti stores, and where
 
-Tout est dans un seul dossier : `%LOCALAPPDATA%\io.github.azzury-dev.romulti\`. Il reste local à
-la machine et n'est jamais synchronisé par un profil itinérant.
+Everything lives in a single folder: `%LOCALAPPDATA%\io.github.azzury-dev.romulti\`. It stays
+local to the machine and is never synced by a roaming profile.
 
-| Fichier | Contenu | Protection |
+| File | Contents | Protection |
 |---|---|---|
-| `accounts.json` | Pour chaque compte : identifiant interne, alias, date d'ajout. Plus tard : userId, pseudo, notes, couleur, tags | Aucune. Il ne contient aucun secret et peut être ouvert dans un éditeur de texte |
-| `vault.dat` | Les cookies `.ROBLOSECURITY`, un par compte | DPAPI, portée utilisateur Windows. Le fichier est supprimé quand il n'y a plus de compte |
-| `settings.json` | Réglages (facultatif) | Aucune |
-| `EBWebView\` | Profil WebView2 de l'interface (cache du moteur d'affichage) | Géré par Microsoft Edge WebView2 |
+| `accounts.json` | For each account: internal id, alias, group, color (a palette key, not a free-form value), tags, notes, date added and - once the cookie has been validated - userId and username | None. It holds no secret and can be opened in a text editor |
+| `vault.dat` | The `.ROBLOSECURITY` cookies, one per account | DPAPI, Windows user scope. The file is deleted when no account is left |
+| `settings.json` | Settings: named-object names, locale, client path, staggered launch delay, close to notification area. No secret | None |
+| `EBWebView\` | The UI's WebView2 profile (rendering-engine cache) | Managed by Microsoft Edge WebView2 |
 
-Pour supprimer toutes les données de RoMulti, fermez l'app puis supprimez ce dossier.
+To delete all of RoMulti's data, close the app then delete that folder.
 
-## Ce que DPAPI protège, et ce qu'il ne protège pas
+## What DPAPI protects, and what it does not
 
-DPAPI (`CryptProtectData`) chiffre avec une clé que Windows dérive de votre session.
+DPAPI (`CryptProtectData`) encrypts with a key Windows derives from your session.
 
-**Protégé :**
-- un `vault.dat` copié sur un autre PC ou ouvert depuis un autre compte Windows est illisible ;
-- une sauvegarde ou une lecture du disque hors de votre session ne révèle pas les cookies.
+**Protected:**
+- a `vault.dat` copied to another PC or opened from another Windows account is unreadable;
+- a backup, or a read of the disk from outside your session, does not reveal the cookies.
 
-**Non protégé :**
-- tout programme qui s'exécute sous **votre** session Windows peut déchiffrer `vault.dat`, comme
-  il pourrait lire les cookies de votre navigateur. Un logiciel malveillant sur votre session
-  reste donc une menace ;
-- l'entropie utilisée (`RoMulti vault v1`) n'est pas un secret, puisqu'elle figure dans le code
-  source. Elle sert seulement à ce qu'un appel DPAPI générique ne déchiffre pas le fichier par
-  accident.
+**Not protected:**
+- any program running under **your** Windows session can decrypt `vault.dat`, just as it could
+  read your browser's cookies. Malware running in your session therefore remains a threat;
+- the entropy used (`RoMulti vault v1`) is not a secret, since it appears in the source code. Its
+  only purpose is to stop a generic DPAPI call from decrypting the file by accident.
 
-Si `vault.dat` ne peut pas être déchiffré (copié depuis un autre compte, ou corrompu), RoMulti
-passe en lecture seule et ne l'écrase jamais. Pour repartir de zéro, fermez RoMulti et renommez
-le fichier.
+If `vault.dat` cannot be decrypted (copied from another account, or corrupted), RoMulti switches to
+read-only and never overwrites it. To start over, close RoMulti and rename the file.
 
-## En mémoire
+## In memory
 
-- Les cookies ne restent pas en mémoire : le coffre est déchiffré à chaque besoin, puis effacé
-  (`zeroize`). Le ticket d'authentification obtenu au lancement est un jeton de connexion à usage
-  unique, traité comme le cookie : gardé dans un `Zeroizing<String>`, jamais journalisé, et effacé
-  de la ligne de commande dès le client lancé.
-- Dans le code, un cookie est un type `RobloxCookie` qui ne peut être ni sérialisé, ni affiché,
-  ni copié, et dont l'affichage de débogage est masqué. Ces garanties sont vérifiées à la
-  compilation (`src-tauri/src/accounts/secret.rs`).
-- **Limite :** un cookie ajouté avec la méthode « coller le cookie » passe une fois par
-  l'interface (WebView2) et par l'IPC de Tauri. Le champ est vidé aussitôt, mais une chaîne
-  JavaScript ne peut pas être effacée explicitement : elle disparaît au passage du ramasse-miettes.
+- Cookies do not stay in memory: the vault is decrypted whenever needed, then wiped (`zeroize`).
+  The authentication ticket obtained at launch is a single-use login token, treated like the
+  cookie: kept in a `Zeroizing<String>`, never logged, and wiped from the command line as soon as
+  the client has started.
+- In the code, a cookie is a `RobloxCookie` type that can be neither serialized, nor displayed,
+  nor copied, and whose debug output is masked. These guarantees are checked at compile time
+  (`src-tauri/src/accounts/secret.rs`).
+- **Limitation:** a cookie added through the "paste the cookie" method passes once through the UI
+  (WebView2) and through Tauri's IPC. The field is cleared immediately, but a JavaScript string
+  cannot be wiped explicitly: it disappears when the garbage collector runs.
 
-## Interactions avec Windows et Roblox
+## Signing in (adding an account)
 
-**Ce que fait RoMulti :**
-- crée deux mutex nommés (`ROBLOX_singletonMutex`, `ROBLOX_singletonEvent`) **dans son propre
-  process**, pour permettre plusieurs clients Roblox. Voir `docs/ARCHITECTURE.md` ;
-- lit la liste des process et la ligne de commande des `RobloxPlayerBeta.exe`. Il utilise pour
-  cela le droit `PROCESS_QUERY_LIMITED_INFORMATION`, le même que le Gestionnaire des tâches ;
-- lit les clés de registre `...\CurrentVersion\Run` et `...\Explorer\StartupApproved\Run`, pour
-  signaler le démarrage automatique de Roblox.
+Two methods, your choice:
 
-**Ce que RoMulti ne fait jamais :**
-- écrire dans le registre ;
-- lire ou écrire la mémoire du process Roblox, ou y injecter du code ;
-- fermer des handles dans un autre process.
+- **Roblox login** (recommended): RoMulti opens a window that displays the **real Roblox page**.
+  You enter your username, password and 2FA there - Roblox's site receives them, **never**
+  RoMulti. That window:
+  - carries a label (`roblox-login`) granted in **no** capability, and `withGlobalTauri` is
+    disabled: the Roblox page cannot call any RoMulti command;
+  - starts from a blank session: before showing the login page, RoMulti clears the window's
+    browsing data. Once signed in, it reads the `.ROBLOSECURITY` cookie, encrypts it immediately
+    (DPAPI), then closes the window and clears its browsing data again (no session survives).
+    WebView2 also encrypts the profile's cookies with DPAPI, like Edge does.
+- **Paste the cookie**: you supply the `.ROBLOSECURITY` value yourself. This is the only case
+  where a cookie travels through the frontend; the field is cleared immediately (see the
+  limitation above).
 
-## Réseau
+In both cases, the cookie is validated against Roblox then stored in the vault; it never
+reappears in the UI.
 
-Toutes les requêtes passent par un client HTTP unique (`roblox/http.rs`, rustls) qui **refuse tout
-hôte autre que `*.roblox.com` et `*.rbxcdn.com`**, y compris sur une redirection. L'hôte est
-revérifié juste avant chaque envoi.
+## Interactions with Windows and Roblox
 
-Endpoints appelés :
+**What RoMulti does:**
+- creates two named mutexes (`ROBLOX_singletonMutex`, `ROBLOX_singletonEvent`) **in its own
+  process**, to allow several Roblox clients. See `docs/ARCHITECTURE.md`;
+- reads the process list and the command line of the `RobloxPlayerBeta.exe` processes. It uses
+  the `PROCESS_QUERY_LIMITED_INFORMATION` right for that, the same one Task Manager uses;
+- reads the `...\CurrentVersion\Run` and `...\Explorer\StartupApproved\Run` registry keys, in
+  order to report Roblox's autostart;
+- **on explicit request** (the "Close" button in the instances view), terminates a Roblox client
+  with `TerminateProcess` - exactly like Task Manager's "End task". RoMulti then opens the
+  process with the `PROCESS_TERMINATE` right only, and **refuses** to terminate a PID that is
+  not, at that moment, a `RobloxPlayerBeta.exe`;
+- **on explicit request** (the "Eco mode" button), minimizes a client's window without activating
+  it and switches the process to efficiency mode (low priority + EcoQoS) - what the taskbar and
+  Task Manager's green leaf do. The process is opened with the `PROCESS_SET_INFORMATION` right
+  only, with the same refusal for any PID that is not a Roblox client. "Normal" restores the
+  window and normal priority.
 
-| Endpoint | Quand | Cookie envoyé |
+**What RoMulti never does:**
+- write to the registry;
+- read or write the Roblox process's memory, or inject code into it;
+- close handles inside another process;
+- manipulate a Roblox process in any way other than the termination and eco mode described above.
+
+## Network
+
+Every request goes through a single HTTP client (`roblox/http.rs`, rustls) that **refuses any host
+other than `*.roblox.com` and `*.rbxcdn.com`**, including on a redirect. The host is re-checked
+right before each send.
+
+Endpoints called:
+
+| Endpoint | When | Cookie sent |
 |---|---|---|
-| `GET users.roblox.com/v1/users/authenticated` | Ajout / revalidation d'un compte | oui (celui du compte) |
-| `GET auth.roblox.com/v1/client-assertion` | Lancement | oui |
-| `POST auth.roblox.com/v1/authentication-ticket/` | Lancement | oui |
-| `POST apis.roblox.com/sharelinks/v1/resolve-link` | Résolution d'un lien de partage | oui |
-| `GET apis.roblox.com/universes/v1/places/<id>/universe` | Affichage du nom du jeu | non |
-| `GET games.roblox.com/v1/games?universeIds=<id>` | Affichage du nom du jeu | non |
+| `GET users.roblox.com/v1/users/authenticated` | Adding / revalidating an account | yes (that account's) |
+| `GET clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer` | Launch (is the client up to date?) | no |
+| `GET auth.roblox.com/v1/client-assertion` | Launch | yes |
+| `POST auth.roblox.com/v1/authentication-ticket/` | Launch | yes |
+| `POST apis.roblox.com/sharelinks/v1/resolve-link` | Resolving a share link | yes |
+| `GET apis.roblox.com/universes/v1/places/<id>/universe` | Displaying the game name | no |
+| `GET games.roblox.com/v1/games?universeIds=<id>` | Displaying the game name | no |
 
-Le cookie n'est envoyé qu'à Roblox, dans l'en-tête `Cookie`, et jamais journalisé. Le ticket
-d'authentification obtenu est traité comme un secret au même titre que le cookie.
+The cookie is only ever sent to Roblox, in the `Cookie` header, and is never logged. The
+authentication ticket obtained is treated as a secret, just like the cookie.
 
-L'interface (WebView) ne charge que des fichiers locaux et ne fait **aucune** requête réseau : la
-Content Security Policy l'interdit. Tout le réseau est fait côté Rust.
+The UI (WebView) only loads local files and makes **no** network request: the Content Security
+Policy forbids it. All networking happens on the Rust side.
 
-## Signaler une vulnérabilité
+## Reporting a vulnerability
 
-Utilisez « Report a vulnerability » dans l'onglet **Security** du dépôt GitHub
-(signalement privé). Ne publiez pas de détails dans une issue publique avant qu'un correctif soit
-disponible.
+Use "Report a vulnerability" in the repository's **Security** tab on GitHub (private reporting).
+Please do not publish details in a public issue before a fix is available.

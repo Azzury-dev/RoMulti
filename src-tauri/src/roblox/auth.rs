@@ -1,12 +1,12 @@
-//! Obtention du ticket d'authentification à partir du cookie `.ROBLOSECURITY`.
+//! Obtains the authentication ticket from the `.ROBLOSECURITY` cookie.
 //!
-//! C'est exactement le flux du bouton « Jouer » du site roblox.com :
-//!   1. `GET /v1/client-assertion` (avec le cookie) → `clientAssertion` ;
-//!   2. `POST /v1/authentication-ticket/` (cookie + jeton CSRF + `clientAssertion`) → le ticket,
-//!      renvoyé dans l'en-tête `rbx-authentication-ticket`.
+//! This is exactly the flow behind the "Play" button on roblox.com:
+//!   1. `GET /v1/client-assertion` (with the cookie) -> `clientAssertion`;
+//!   2. `POST /v1/authentication-ticket/` (cookie + CSRF token + `clientAssertion`) -> the
+//!      ticket, returned in the `rbx-authentication-ticket` header.
 //!
-//! Le ticket est un jeton de connexion à usage unique, aussi sensible que le cookie : il est
-//! renvoyé dans un `Zeroizing<String>` et n'est jamais journalisé.
+//! The ticket is a single-use login token, as sensitive as the cookie: it is returned inside a
+//! `Zeroizing<String>` and is never logged.
 
 use serde::Deserialize;
 use zeroize::Zeroizing;
@@ -20,9 +20,9 @@ const TICKET_HEADER: &str = "rbx-authentication-ticket";
 pub enum AuthError {
     #[error(transparent)]
     Http(#[from] HttpError),
-    #[error("Roblox n'a pas renvoyé de clientAssertion (cookie expiré ?)")]
+    #[error("Roblox returned no clientAssertion (expired cookie?)")]
     NoClientAssertion,
-    #[error("Roblox n'a pas renvoyé de ticket (cookie expiré ou invalide ?)")]
+    #[error("Roblox returned no ticket (expired or invalid cookie?)")]
     NoTicket,
 }
 

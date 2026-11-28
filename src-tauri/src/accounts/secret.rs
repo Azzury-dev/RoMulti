@@ -1,16 +1,16 @@
-//! Le cookie `.ROBLOSECURITY`, la donnée la plus sensible de l'app.
+//! The `.ROBLOSECURITY` cookie, the most sensitive piece of data in the app.
 //!
-//! `RobloxCookie` est conçu pour être difficile à faire fuiter par erreur :
-//! - pas de `Serialize` : impossible de le renvoyer au frontend ou de l'écrire dans un JSON ;
-//! - pas de `Display`, et `Debug` affiche `RobloxCookie(***)` : il ne peut pas finir dans un log ;
-//! - pas de `Clone` : pas de copie accidentelle ;
-//! - mémoire effacée (`zeroize`) quand il est libéré.
+//! `RobloxCookie` is designed to be hard to leak by accident:
+//! - no `Serialize`: it cannot be sent to the frontend or written into JSON;
+//! - no `Display`, and `Debug` prints `RobloxCookie(***)`: it cannot end up in a log;
+//! - no `Clone`: no accidental copy;
+//! - memory wiped (`zeroize`) when it is dropped.
 //!
-//! La seule façon de lire la valeur est `expose()`, réservée à l'en-tête HTTP et au coffre.
-//! Les garanties ci-dessus sont vérifiées à la compilation :
+//! The only way to read the value is `expose()`, reserved for the HTTP header and the vault.
+//! The guarantees above are checked at compile time:
 //!
 //! ```
-//! // Témoin : le chemin est valide et Debug est implémenté.
+//! // Control: the path is valid and Debug is implemented.
 //! fn assert_debug<T: std::fmt::Debug>() {}
 //! assert_debug::<romulti_lib::accounts::secret::RobloxCookie>();
 //! ```
@@ -31,8 +31,8 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-/// Un vrai cookie fait plusieurs centaines de caractères ; en dessous de ce seuil, il a
-/// presque sûrement été copié en partie.
+/// A real cookie is several hundred characters long; below this threshold it was almost certainly
+/// copied only partially.
 const MIN_LEN: usize = 32;
 const MAX_LEN: usize = 8192;
 
@@ -40,22 +40,22 @@ pub struct RobloxCookie(Zeroizing<String>);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CookieError {
-    #[error("le cookie est vide")]
+    #[error("the cookie is empty")]
     Empty,
-    #[error("le cookie est trop court ({0} caractères) : vérifiez qu'il a été copié en entier")]
+    #[error("the cookie is too short ({0} characters): check that it was copied in full")]
     TooShort(usize),
-    #[error("le cookie est trop long ({0} caractères)")]
+    #[error("the cookie is too long ({0} characters)")]
     TooLong(usize),
     #[error(
-        "le cookie contient des caractères inattendus (espaces, retours à la ligne, ; , \" \\ ou caractères non ASCII)"
+        "the cookie contains unexpected characters (spaces, line breaks, ; , \" \\ or non-ASCII characters)"
     )]
     InvalidCharacters,
 }
 
 impl RobloxCookie {
-    /// Accepte la valeur seule, ou la forme `.ROBLOSECURITY=valeur` copiée depuis les outils du
-    /// navigateur, éventuellement entourée d'espaces, de guillemets ou suivie d'un `;`.
-    /// L'appelant reste responsable d'effacer `input`.
+    /// Accepts the bare value, or the `.ROBLOSECURITY=value` form copied from the browser
+    /// developer tools, optionally surrounded by spaces or quotes, or followed by a `;`.
+    /// Wiping `input` remains the caller's responsibility.
     pub fn parse(input: &str) -> Result<Self, CookieError> {
         let mut value = input.trim();
         if value
@@ -68,7 +68,7 @@ impl RobloxCookie {
         Self::validated(value)
     }
 
-    /// Valeur relue depuis le coffre : déjà normalisée, seulement revalidée.
+    /// A value read back from the vault: already normalized, only revalidated.
     pub(crate) fn from_vault(value: &str) -> Result<Self, CookieError> {
         Self::validated(value)
     }
@@ -87,19 +87,19 @@ impl RobloxCookie {
         if len > MAX_LEN {
             return Err(CookieError::TooLong(len));
         }
-        // Capacité exacte : pas de réallocation qui laisserait une copie non effacée.
+        // Exact capacity: no reallocation that would leave an un-wiped copy behind.
         let mut owned = String::with_capacity(value.len());
         owned.push_str(value);
         Ok(Self(Zeroizing::new(owned)))
     }
 
-    /// Valeur en clair. À n'utiliser que pour l'en-tête `Cookie` d'une requête et pour le coffre.
+    /// The plaintext value. Use it only for a request's `Cookie` header and for the vault.
     pub fn expose(&self) -> &str {
         &self.0
     }
 }
 
-/// Caractères autorisés dans une valeur de cookie (RFC 6265) : ASCII visible sauf `" , ; \`.
+/// Characters allowed in a cookie value (RFC 6265): visible ASCII except `" , ; \`.
 fn is_cookie_byte(b: u8) -> bool {
     b.is_ascii_graphic() && !matches!(b, b'"' | b',' | b';' | b'\\')
 }
@@ -135,7 +135,7 @@ mod tests {
             assert_eq!(
                 RobloxCookie::parse(&input).unwrap().expose(),
                 REAL_LOOKING,
-                "entrée : {input:?}"
+                "input: {input:?}"
             );
         }
     }
@@ -156,9 +156,9 @@ mod tests {
             CookieError::TooLong(MAX_LEN + 1)
         );
         for bad in [
-            "deux mots mais assez longs pour passer la limite",
-            "avec;un-point-virgule-au-milieu-0123456789",
-            "accentué-0123456789-0123456789-0123456789",
+            "two words but long enough to pass the length limit",
+            "with;a-semicolon-in-the-middle-0123456789",
+            "accented-é-0123456789-0123456789-0123456789",
         ] {
             assert_eq!(
                 RobloxCookie::parse(bad).unwrap_err(),

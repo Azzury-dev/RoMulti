@@ -1,36 +1,47 @@
-//! Erreur renvoyée au frontend par les commandes. Elle est sérialisée en simple message : aucun
-//! des messages sources ne contient de secret (vérifié par les tests de chaque module).
+//! Error returned to the frontend by the commands. It is serialized as a plain message: none of
+//! the source messages contains a secret (checked by each module's tests).
 
 use serde::{Serialize, Serializer};
 
 use crate::accounts::secret::CookieError;
 use crate::accounts::store::StoreError;
+use crate::instances::InstanceError;
 use crate::links::ParseError;
+use crate::login::LoginError;
 use crate::roblox::api::ApiError;
 use crate::roblox::auth::AuthError;
-use crate::roblox::client_locator::NotFound;
+use crate::roblox::client_locator::LocateError;
+use crate::roblox::client_version::ClientCheckError;
 use crate::roblox::http::HttpError;
 use crate::win::process::LaunchError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    #[error("Cookie refusé : {0}")]
+    #[error("Cookie rejected: {0}")]
     Cookie(#[from] CookieError),
-    #[error("Stockage des comptes : {0}")]
+    #[error("Account storage: {0}")]
     Store(#[from] StoreError),
-    #[error("Lien : {0}")]
+    #[error("Link: {0}")]
     Link(#[from] ParseError),
-    #[error("Authentification : {0}")]
+    #[error("Authentication: {0}")]
     Auth(#[from] AuthError),
     #[error("{0}")]
     Api(#[from] ApiError),
-    #[error("Réseau : {0}")]
+    #[error("Network: {0}")]
     Http(#[from] HttpError),
     #[error("{0}")]
-    Locate(#[from] NotFound),
+    Locate(#[from] LocateError),
+    #[error("{0}")]
+    ClientCheck(#[from] ClientCheckError),
     #[error("{0}")]
     Launch(#[from] LaunchError),
-    #[error("Ajoutez d'abord un compte avec un cookie valide pour résoudre un lien de partage.")]
+    #[error("Instance: {0}")]
+    Instance(#[from] InstanceError),
+    #[error("Login: {0}")]
+    Login(#[from] LoginError),
+    #[error("Settings: {0}")]
+    Settings(String),
+    #[error("Add an account with a valid cookie first in order to resolve a share link.")]
     NoAccountForResolve,
 }
 

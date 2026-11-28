@@ -1,4 +1,4 @@
-// En release, pas de fenêtre console derrière l'app (sous-système GUI Windows).
+// In release builds, no console window behind the app (Windows GUI subsystem).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {

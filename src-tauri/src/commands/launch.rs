@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 use serde::Serialize;
@@ -11,14 +12,14 @@ use crate::error::AppError;
 use crate::launcher::build_launch_uri;
 use crate::links::{self, ParsedLink};
 use crate::roblox::endpoints::JoinTarget;
-use crate::roblox::{api, auth, client_locator};
+use crate::roblox::{api, auth, client_locator, client_version};
 use crate::win::process;
 
 fn lock(store: &Mutex<AccountStore>) -> MutexGuard<'_, AccountStore> {
     store.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Résultat de l'analyse d'un lien : prêt à être affiché, puis repassé tel quel à `launch`.
+/// Result of parsing a link: ready to display, then passed back as-is to `launch`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedLink {
@@ -28,8 +29,8 @@ pub struct ResolvedLink {
     pub game_name: Option<String>,
 }
 
-/// Analyse le lien collé et, si besoin, le résout via l'API (liens de partage). Renvoie aussi le
-/// nom du jeu pour affichage avant lancement.
+/// Parses the pasted link and, when needed, resolves it through the API (share links). Also
+/// returns the game name, for display before launching.
 #[tauri::command]
 pub async fn link_resolve(
     state: State<'_, AppState>,
@@ -38,7 +39,7 @@ pub async fn link_resolve(
     let target = match links::parse(&input)? {
         ParsedLink::Target(target) => target,
         ParsedLink::ShareCode(code) => {
-            // La résolution d'un lien de partage nécessite une session : on utilise un compte.
+            // Resolving a share link requires a session: we use one of the accounts.
             let account_id = lock(&state.accounts)
                 .first_account_with_cookie()
                 .ok_or(AppError::NoAccountForResolve)?;
@@ -73,7 +74,7 @@ pub struct LaunchResult {
     pub pid: u32,
 }
 
-/// Lance un compte dans la cible indiquée : ticket d'authentification, puis démarrage du client.
+/// Launches an account into the given target: authentication ticket, then client startup.
 #[tauri::command]
 pub async fn launch(
     state: State<'_, AppState>,
@@ -88,10 +89,48 @@ pub async fn launch(
         (settings.client_path.clone(), settings.locale.clone())
     };
 
+    // Checked before asking for the ticket: an outdated client would only start the installer.
+    let exe = locate_checked(&state, client_path.as_deref()).await?;
     let ticket = auth::fetch_auth_ticket(&state.roblox, &cookie).await?;
-    let exe = client_locator::locate(client_path.as_deref())?;
     let uri = build_launch_uri(&ticket, &target, &locale);
     let pid = process::launch_player(&exe, &uri)?;
 
+    // Remember the PID -> account link for the instances view (in memory, for this session).
+    let alias = lock(&state.accounts)
+        .list()
+        .into_iter()
+        .find(|v| v.account.id == account_id)
+        .map(|v| v.account.alias);
+    state.instances.record(
+        pid,
+        account_id,
+        alias.unwrap_or_default(),
+        target.place_id(),
+    );
+
     Ok(LaunchResult { account_id, pid })
+}
+
+/// Check only, launching nothing: "Launch all" calls it once before the batch, so it can stop
+/// right away instead of failing account by account.
+#[tauri::command]
+pub async fn client_check(state: State<'_, AppState>) -> Result<(), AppError> {
+    let client_path = state
+        .settings
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .client_path
+        .clone();
+    locate_checked(&state, client_path.as_deref()).await?;
+    Ok(())
+}
+
+/// Locates the client and checks that it can be launched. With a path forced in the options, its
+/// version is not compared to the current one: the user picks their own executable. Detecting a
+/// running installer stays active in every case.
+async fn locate_checked(state: &AppState, client_path: Option<&str>) -> Result<PathBuf, AppError> {
+    let exe = client_locator::locate(client_path)?;
+    let compare_version = client_path.is_none_or(|p| p.trim().is_empty());
+    client_version::check_ready(&state.roblox, &exe, compare_version).await?;
+    Ok(exe)
 }

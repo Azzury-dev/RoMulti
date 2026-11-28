@@ -1,8 +1,8 @@
-//! Lecture seule des entrées de démarrage automatique (clés Run).
+//! Read-only access to the autostart entries (Run keys).
 //!
-//! RoMulti n'écrit jamais dans le registre. Ce module sert uniquement à prévenir l'utilisateur
-//! que Roblox se lance avec Windows (`RobloxPlayerBeta.exe --launch-to-tray`), ce qui lui fait
-//! prendre les objets nommés avant RoMulti.
+//! RoMulti never writes to the registry. This module only exists to warn the user that Roblox
+//! starts with Windows (`RobloxPlayerBeta.exe --launch-to-tray`), which makes it claim the named
+//! objects before RoMulti does.
 
 use serde::Serialize;
 use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
@@ -15,7 +15,7 @@ use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_WOW64: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
-/// Où le Gestionnaire des tâches mémorise « Activé / Désactivé » pour chaque entrée.
+/// Where Task Manager records "Enabled / Disabled" for each entry.
 const APPROVED_RUN: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const APPROVED_RUN32: &str =
@@ -24,16 +24,14 @@ const APPROVED_RUN32: &str =
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AutostartEntry {
-    /// Emplacement lisible, ex. `HKCU\…\Run`.
+    /// Human-readable location, e.g. `HKCU\...\Run`.
     pub location: String,
-    /// Nom de la valeur de registre (ex. `RobloxPlayerBeta`).
     pub name: String,
     pub command: String,
-    /// Faux si l'entrée a été désactivée (Gestionnaire des tâches ou Paramètres).
+    /// False when the entry was disabled (through Task Manager or Settings).
     pub enabled: bool,
 }
 
-/// Entrées de démarrage automatique qui concernent Roblox.
 pub fn roblox_autostart_entries() -> Vec<AutostartEntry> {
     let sources = [
         (HKEY_CURRENT_USER, "HKCU", RUN, APPROVED_RUN),
@@ -65,8 +63,8 @@ pub fn is_roblox_entry(name: &str, command: &str) -> bool {
     name.to_ascii_lowercase().contains("roblox") || command.to_ascii_lowercase().contains("roblox")
 }
 
-/// Valeur `StartupApproved` : le premier octet est pair si l'entrée est activée (0x02, 0x06),
-/// impair si elle est désactivée (0x03, 0x07).
+/// `StartupApproved` value: the first byte is even when the entry is enabled (0x02, 0x06), odd
+/// when it is disabled (0x03, 0x07).
 pub fn is_disabled_flag(flags: &[u8]) -> bool {
     flags.first().is_some_and(|b| b & 1 == 1)
 }
@@ -75,24 +73,24 @@ struct Key(HKEY);
 
 impl Drop for Key {
     fn drop(&mut self) {
-        // SAFETY : clé ouverte par RegOpenKeyExW, fermée une seule fois ici.
+        // SAFETY: a key opened by RegOpenKeyExW, closed exactly once here.
         unsafe {
             let _ = RegCloseKey(self.0);
         }
     }
 }
 
-/// Toutes les valeurs texte (REG_SZ / REG_EXPAND_SZ) d'une clé. Clé absente : liste vide.
+/// Every text value (REG_SZ / REG_EXPAND_SZ) of a key. Missing key: an empty list.
 fn string_values(root: HKEY, path: &str) -> Vec<(String, String)> {
     let mut raw = HKEY::default();
-    // SAFETY : chemin valide pendant l'appel ; `raw` reçoit la clé ouverte.
+    // SAFETY: the path stays valid for the call; `raw` receives the opened key.
     let rc = unsafe { RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_READ, &mut raw) };
     if rc != ERROR_SUCCESS {
         return Vec::new();
     }
     let key = Key(raw);
 
-    // Un nom de valeur fait au plus 16 383 caractères.
+    // A value name is at most 16,383 characters long.
     let mut name = vec![0u16; 16_384];
     let mut data = vec![0u8; 2048];
     let mut values = Vec::new();
@@ -102,7 +100,7 @@ fn string_values(root: HKEY, path: &str) -> Vec<(String, String)> {
         let mut name_len = name.len() as u32;
         let mut data_len = data.len() as u32;
         let mut kind = 0u32;
-        // SAFETY : les longueurs passées correspondent aux buffers.
+        // SAFETY: the lengths passed match the buffers.
         let rc = unsafe {
             RegEnumValueW(
                 key.0,
@@ -117,10 +115,10 @@ fn string_values(root: HKEY, path: &str) -> Vec<(String, String)> {
         };
         if rc == ERROR_MORE_DATA && data_len as usize > data.len() {
             data.resize(data_len as usize, 0);
-            continue; // même index, buffer plus grand
+            continue; // same index, bigger buffer
         }
         if rc != ERROR_SUCCESS {
-            break; // ERROR_NO_MORE_ITEMS en fin de liste
+            break; // ERROR_NO_MORE_ITEMS at the end of the list
         }
         index += 1;
 
@@ -137,7 +135,7 @@ fn string_values(root: HKEY, path: &str) -> Vec<(String, String)> {
 fn binary_value(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>> {
     let mut data = vec![0u8; 64];
     let mut len = data.len() as u32;
-    // SAFETY : la longueur passée correspond au buffer.
+    // SAFETY: the length passed matches the buffer.
     let rc = unsafe {
         RegGetValueW(
             root,
@@ -156,8 +154,8 @@ fn binary_value(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>> {
     Some(data)
 }
 
-/// Commande du gestionnaire de protocole `roblox-player` (lecture seule), par exemple
-/// `"C:\...\RobloxPlayerBeta.exe" %1`. Sert à localiser le client.
+/// Command of the `roblox-player` protocol handler (read only), for example
+/// `"C:\...\RobloxPlayerBeta.exe" %1`. Used to locate the client.
 pub fn roblox_player_handler_command() -> Option<String> {
     const HKCU_CLASSES: &str = r"Software\Classes\roblox-player\shell\open\command";
     const CLASSES_ROOT: &str = r"roblox-player\shell\open\command";
@@ -165,7 +163,7 @@ pub fn roblox_player_handler_command() -> Option<String> {
         .or_else(|| sz_default(HKEY_CLASSES_ROOT, CLASSES_ROOT))
 }
 
-/// Valeur par défaut (sans nom) d'une clé, si c'est une chaîne. `None` si absente.
+/// A key's default (unnamed) value, when it is a string. `None` when absent.
 fn sz_default(root: HKEY, path: &str) -> Option<String> {
     let subkey = HSTRING::from(path);
     let name = HSTRING::new();
@@ -173,7 +171,7 @@ fn sz_default(root: HKEY, path: &str) -> Option<String> {
     loop {
         let mut data = vec![0u8; cap];
         let mut len = cap as u32;
-        // SAFETY : chemins valides pendant l'appel ; la longueur passée correspond au buffer.
+        // SAFETY: the paths stay valid for the call; the length passed matches the buffer.
         let rc = unsafe {
             RegGetValueW(
                 root,
@@ -197,8 +195,8 @@ fn sz_default(root: HKEY, path: &str) -> Option<String> {
     }
 }
 
-/// Les chaînes du registre sont en UTF-16 little-endian, terminées par un zéro (pas toujours).
-fn utf16_bytes_to_string(bytes: &[u8]) -> String {
+/// Registry strings are little-endian UTF-16, nul-terminated (though not always).
+pub(super) fn utf16_bytes_to_string(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
         .as_chunks::<2>()
         .0
