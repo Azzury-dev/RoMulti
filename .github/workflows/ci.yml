@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # RoMulti is Windows-only: win/* calls Win32 directly and the tests exercise
+    # real mutexes, DPAPI and the process list.
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Check the frontend types
+        run: npm run check
+
+      # tauri::generate_context! embeds the frontend at compile time, so dist/
+      # must exist before any cargo command.
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Show the toolchain
+        working-directory: src-tauri
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Check the formatting
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # Network-dependent tests are #[ignore]d and stay out of CI.
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test --locked

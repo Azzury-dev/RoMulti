@@ -288,10 +288,22 @@ Locally:
 | `npm run build:setup` | `src-tauri/target/release/bundle/nsis/RoMulti_<version>_x64-setup.exe`, an NSIS installer |
 | `npm run tauri build` | Both configured installers (MSI and NSIS) |
 
-`Cargo.lock` and `package-lock.json` are committed, npm versions are exact (`.npmrc`), the Rust
-toolchain is pinned (`rust-toolchain.toml`), CI uses `cargo build --locked` and `npm ci`, and
-GitHub actions are pinned by SHA. Releases are built only by GitHub Actions on a tag, with SHA256
-and a provenance attestation (`actions/attest-build-provenance`).
+`Cargo.lock` and `package-lock.json` are committed, npm versions are exact (`.npmrc`) and the Rust
+toolchain is pinned (`rust-toolchain.toml`).
+
+In CI (`.github/workflows/`), every action is pinned by commit SHA and both workflows run on
+`windows-latest`, since `win/*` calls Win32 directly and the tests exercise real mutexes, DPAPI
+and the process list:
+
+| Workflow | Trigger | Does |
+|---|---|---|
+| `ci.yml` | push and PR on `main` | `npm ci`, `npm run check`, then `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` |
+| `release.yml` | a `v*` tag | checks the tag against the versions in `tauri.conf.json` and `package.json`, runs the tests, builds the portable exe and the NSIS installer, writes `SHA256SUMS.txt`, attests the provenance, then creates the release |
+
+Releases are built only by `release.yml`, never by hand: `actions/attest-build-provenance` ties
+each binary to the workflow run and to the tagged commit, so anyone can check it with
+`gh attestation verify <file> -R Azzury-dev/RoMulti`. The frontend is built before any cargo
+command, because `tauri::generate_context!` embeds `dist/` at compile time.
 
 ## Steps
 

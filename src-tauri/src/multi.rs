@@ -235,7 +235,10 @@ pub fn build_notices(
         if processes.is_empty() && blocked {
             let codes: Vec<String> = reports
                 .iter()
-                .filter_map(|r| r.error_code.map(|c| format!("{}: Windows error {c}", r.name)))
+                .filter_map(|r| {
+                    r.error_code
+                        .map(|c| format!("{}: Windows error {c}", r.name))
+                })
                 .collect();
             let mut detail = "No Roblox client is open, but another program already holds these \
                               names: another RoMulti window, or another multi-instance tool \

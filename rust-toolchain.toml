@@ -1,4 +1,4 @@
-# Toolchain épinglée : même compilateur en local et en CI (builds vérifiables).
+# Pinned toolchain: the same compiler locally and in CI (verifiable builds).
 [toolchain]
 channel = "1.99.1"
 components = ["rustfmt", "clippy"]
